@@ -27,11 +27,15 @@ import {
   loadBookings,
   loadNotifications,
   loadRiderProfile,
+  loadSavedJourneys,
   loadTrips,
   markNotificationRead,
   releaseSeatHold,
   requestPhoneOtp,
   requestRefundReview,
+  removeSavedJourney,
+  saveJourney,
+  type SavedJourney,
   updateRiderProfile,
   type RiderProfile,
   uploadRiderAvatar,
@@ -198,6 +202,7 @@ export default function Home() {
   const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>(
     defaultSavedPlaces,
   );
+  const [savedJourneys, setSavedJourneys] = useState<SavedJourney[]>([]);
   const [timeFilter, setTimeFilter] = useState<TimeFilter>("Today");
   const notifiedSeatHoldEvents = useRef(new Set<string>());
   const sampleTrips = service === "city" ? cityTrips : longTrips;
@@ -433,10 +438,11 @@ export default function Home() {
   }
 
   async function syncAccountData(token: string) {
-    const [bookingResult, notificationResult, profileResult] = await Promise.allSettled([
+    const [bookingResult, notificationResult, profileResult, savedJourneyResult] = await Promise.allSettled([
       loadBookings(token),
       loadNotifications(token),
       loadRiderProfile(token),
+      loadSavedJourneys(token),
     ]);
     if (bookingResult.status === "fulfilled") {
       await saveTickets(bookingResult.value);
@@ -450,6 +456,9 @@ export default function Home() {
     }
     if (profileResult.status === "fulfilled") {
       applyRemoteProfile(profileResult.value);
+    }
+    if (savedJourneyResult.status === "fulfilled") {
+      setSavedJourneys(savedJourneyResult.value);
     }
   }
 
@@ -611,6 +620,46 @@ export default function Home() {
     setTo(place.location);
     setSearchComplete(false);
     setTab("Home");
+  }
+
+  function isJourneySaved(trip: Trip) {
+    return savedJourneys.some(
+      (journey) => journey.journey_key === `route:${trip.routeId ?? trip.id}`,
+    );
+  }
+
+  async function toggleSavedJourney(trip: Trip) {
+    if (!accessToken || !signedIn) {
+      setSignInVisible(true);
+      return;
+    }
+    const journeyKey = `route:${trip.routeId ?? trip.id}`;
+    const existing = savedJourneys.find((journey) => journey.journey_key === journeyKey);
+    try {
+      if (existing) {
+        await removeSavedJourney(accessToken, existing.id);
+        setSavedJourneys((current) => current.filter((journey) => journey.id !== existing.id));
+        addNotification({ title: "Journey removed", message: `${trip.route} is no longer in your saved journeys.`, tone: "info" });
+      } else {
+        const saved = await saveJourney(accessToken, {
+          id: trip.id,
+          routeId: trip.routeId,
+          route: trip.route,
+          operator: trip.operator,
+          from: trip.from ?? "Origin",
+          to: trip.to ?? "Destination",
+          service: trip.service ?? "city",
+          fare: trip.fare,
+          departure: trip.departure,
+          duration: trip.duration,
+          seats: trip.seats,
+        });
+        setSavedJourneys((current) => [saved, ...current]);
+        addNotification({ title: "Journey saved", message: `${trip.route} is saved. You will receive route service updates.`, tone: "success" });
+      }
+    } catch (error) {
+      Alert.alert("Saved journeys unavailable", error instanceof Error ? error.message : "Please try again.");
+    }
   }
 
   function updateNotificationSetting(
@@ -1349,6 +1398,8 @@ export default function Home() {
             key={trip.id}
             trip={trip}
             onPress={() => chooseTrip(trip)}
+            saved={isJourneySaved(trip)}
+            onToggleSaved={() => void toggleSavedJourney(trip)}
           />
         ))}
         {!visibleTrips.length && (

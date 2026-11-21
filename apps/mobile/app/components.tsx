@@ -204,9 +204,13 @@ export function Legend({ color, label }: { color: string; label: string }) {
 export function TripCard({
   trip,
   onPress,
+  saved = false,
+  onToggleSaved,
 }: {
   trip: Trip;
   onPress: () => void;
+  saved?: boolean;
+  onToggleSaved?: () => void;
 }) {
   return (
     <View style={styles.tripCard}>
@@ -223,6 +227,11 @@ export function TripCard({
         </View>
       </View>
       <View style={styles.tripAction}>
+        {onToggleSaved ? (
+          <Pressable accessibilityLabel={saved ? "Remove saved journey" : "Save journey"} onPress={onToggleSaved} style={styles.saveJourneyButton}>
+            <MaterialCommunityIcons name={saved ? "star" : "star-outline"} color={saved ? gold : green} size={20} />
+          </Pressable>
+        ) : null}
         <Text style={styles.fare}>{trip.fare}</Text>
         <Pressable onPress={onPress} style={styles.selectButton}>
           <Text style={styles.selectButtonText}>Select seat</Text>

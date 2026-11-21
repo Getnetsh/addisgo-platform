@@ -12,6 +12,7 @@ type ApiTrip = {
   coach_name: string;
   capacity: number;
   route?: {
+    id?: string;
     service_type?: string;
     public_code?: string;
     operator_name?: string;
@@ -22,6 +23,7 @@ type ApiTrip = {
 
 export type RemoteTrip = {
   id: string;
+  routeId?: string;
   route: string;
   operator: string;
   fare: string;
@@ -31,6 +33,13 @@ export type RemoteTrip = {
   from: string;
   to: string;
   service: "city" | "long";
+};
+
+export type SavedJourney = {
+  id: string;
+  journey_key: string;
+  journey: { routeId?: string } & Record<string, unknown>;
+  alerts_enabled: boolean;
 };
 
 export type RiderProfile = {
@@ -126,6 +135,7 @@ export async function loadTrips(): Promise<RemoteTrip[]> {
       "Destination";
     return {
       id: trip.id,
+      routeId: route.id,
       route: route.public_code ?? `${origin} → ${destination}`,
       operator: route.operator_name ?? trip.coach_name,
       fare: `ETB ${trip.fare_etb}`,
@@ -137,6 +147,46 @@ export async function loadTrips(): Promise<RemoteTrip[]> {
       service: route.service_type === "city" ? "city" : "long",
     };
   });
+}
+
+export async function loadSavedJourneys(accessToken: string): Promise<SavedJourney[]> {
+  const response = await fetch(`${requireApiUrl()}/saved-journeys`, {
+    headers: authorizedHeaders(accessToken),
+  });
+  if (!response.ok) throw new Error(await errorMessage(response, "Saved journeys are unavailable."));
+  return response.json();
+}
+
+export async function saveJourney(
+  accessToken: string,
+  trip: Pick<RemoteTrip, "id" | "routeId" | "route" | "from" | "to" | "service" | "operator">,
+): Promise<SavedJourney> {
+  const journeyKey = `route:${trip.routeId ?? trip.id}`;
+  const response = await fetch(`${requireApiUrl()}/saved-journeys`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...authorizedHeaders(accessToken) },
+    body: JSON.stringify({
+      journey_key: journeyKey,
+      journey: {
+        routeId: trip.routeId,
+        route: trip.route,
+        from: trip.from,
+        to: trip.to,
+        service: trip.service,
+        operator: trip.operator,
+      },
+    }),
+  });
+  if (!response.ok) throw new Error(await errorMessage(response, "This journey could not be saved."));
+  return response.json();
+}
+
+export async function removeSavedJourney(accessToken: string, savedJourneyId: string): Promise<void> {
+  const response = await fetch(`${requireApiUrl()}/saved-journeys/${savedJourneyId}`, {
+    method: "DELETE",
+    headers: authorizedHeaders(accessToken),
+  });
+  if (!response.ok) throw new Error(await errorMessage(response, "This saved journey could not be removed."));
 }
 
 export async function requestPhoneOtp(phone: string): Promise<void> {

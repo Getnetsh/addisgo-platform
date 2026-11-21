@@ -680,6 +680,7 @@ export const styles = StyleSheet.create({
   },
   profileAvatarImage: { borderRadius: 28, height: 56, width: 56 },
   profileAvatarLoader: { position: "absolute" },
+  saveJourneyButton: { alignSelf: "flex-end", marginBottom: 5, padding: 4 },
   profileCopy: { flex: 1, marginLeft: 13 },
   profileName: { color: "white", fontSize: 18, fontWeight: "900" },
   profilePhone: { color: "#D7F7E2", fontSize: 12, fontWeight: "700", marginTop: 4 },

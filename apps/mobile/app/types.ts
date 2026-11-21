@@ -4,6 +4,7 @@ export type TimeFilter = "Today" | "Morning" | "Afternoon" | "Evening";
 
 export type Trip = {
   id: string;
+  routeId?: string;
   route: string;
   operator: string;
   fare: string;
