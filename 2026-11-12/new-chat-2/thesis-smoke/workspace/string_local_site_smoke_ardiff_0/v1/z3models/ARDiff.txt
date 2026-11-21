@@ -1,0 +1,461 @@
+(model 
+  (define-fun Unp0_0 () Int
+    1)
+  (define-fun Unp0_len () Int
+    3)
+  (define-fun Ret () Int
+    33)
+  (define-fun UnpArrayResult () Int
+    0)
+  (define-fun Unp0_1 () Int
+    0)
+  (define-fun Unp0_2 () Int
+    32)
+  (define-fun Exc () Int
+    0)
+  (define-fun arr2dLen ((x!0 Int)) Int
+    0)
+  (define-fun strLen ((x!0 Int)) Int
+    0)
+  (define-fun strArrLen ((x!0 Int)) Int
+    0)
+  (define-fun strIsEmpty ((x!0 Int)) Int
+    1)
+  (define-fun mapSize ((x!0 Int)) Int
+    0)
+  (define-fun arrLen ((x!0 Int)) Int
+    0)
+  (define-fun listSize ((x!0 Int)) Int
+    0)
+  (define-fun setSize ((x!0 Int)) Int
+    0)
+  (define-fun boolArrGet ((x!0 Int) (x!1 Int)) Int
+    0)
+  (define-fun longArrGet ((x!0 Int) (x!1 Int)) Int
+    0)
+  (define-fun strIndexOf ((x!0 Int) (x!1 Int)) Int
+    0)
+  (define-fun byteArrGet ((x!0 Int) (x!1 Int)) Int
+    0)
+  (define-fun shortArrGet ((x!0 Int) (x!1 Int)) Int
+    0)
+  (define-fun arr2dRowLen ((x!0 Int) (x!1 Int)) Int
+    0)
+  (define-fun mapContains ((x!0 Int) (x!1 Int)) Int
+    0)
+  (define-fun strHashCode ((x!0 Int)) Int
+    0)
+  (define-fun dbl2dArrGet ((x!0 Int) (x!1 Int) (x!2 Int)) Real
+    0.0)
+  (define-fun strEquals ((x!0 Int) (x!1 Int)) Int
+    0)
+  (define-fun mixedArrInt ((x!0 Int) (x!1 Int)) Int
+    0)
+  (define-fun cbrt ((x!0 Real)) Real
+    0.0)
+  (define-fun asin ((x!0 Real)) Real
+    0.0)
+  (define-fun strCompareTo ((x!0 Int) (x!1 Int)) Int
+    0)
+  (define-fun listGet ((x!0 Int) (x!1 Int)) Int
+    0)
+  (define-fun charArrGet ((x!0 Int) (x!1 Int)) Int
+    0)
+  (define-fun strEndsWith ((x!0 Int) (x!1 Int)) Int
+    0)
+  (define-fun mixedStrInt ((x!0 Int) (x!1 Int)) Int
+    0)
+  (define-fun atan ((x!0 Real)) Real
+    0.0)
+  (define-fun acos ((x!0 Real)) Real
+    0.0)
+  (define-fun strContains ((x!0 Int) (x!1 Int)) Int
+    0)
+  (define-fun doubleArrGet ((x!0 Int) (x!1 Int)) Real
+    0.0)
+  (define-fun sqrt ((x!0 Real)) Real
+    0.0)
+  (define-fun sin ((x!0 Real)) Real
+    0.0)
+  (define-fun strLastIndexOf ((x!0 Int) (x!1 Int)) Int
+    0)
+  (define-fun strConcat ((x!0 Int) (x!1 Int)) Int
+    0)
+  (define-fun int2dArrGet ((x!0 Int) (x!1 Int) (x!2 Int)) Int
+    0)
+  (define-fun strReplace ((x!0 Int) (x!1 Int) (x!2 Int)) Int
+    0)
+  (define-fun char2dArrGet ((x!0 Int) (x!1 Int) (x!2 Int)) Int
+    0)
+  (define-fun mixedIntArr ((x!0 Int) (x!1 Int)) Int
+    0)
+  (define-fun strToLower ((x!0 Int)) Int
+    0)
+  (define-fun cos ((x!0 Real)) Real
+    0.0)
+  (define-fun strToUpper ((x!0 Int)) Int
+    0)
+  (define-fun strValueOf ((x!0 Int)) Int
+    0)
+  (define-fun strSubstring ((x!0 Int) (x!1 Int) (x!2 Int)) Int
+    0)
+  (define-fun strTrim ((x!0 Int)) Int
+    0)
+  (define-fun log ((x!0 Real)) Real
+    0.0)
+  (define-fun strArrGet ((x!0 Int) (x!1 Int)) Int
+    0)
+  (define-fun exp ((x!0 Real)) Real
+    0.0)
+  (define-fun strStartsWith ((x!0 Int) (x!1 Int)) Int
+    0)
+  (define-fun intArrGet ((x!0 Int) (x!1 Int)) Int
+    0)
+  (define-fun strCharAt ((x!0 Int) (x!1 Int)) Int
+    0)
+  (define-fun setContains ((x!0 Int) (x!1 Int)) Int
+    0)
+  (define-fun mixedIntStr ((x!0 Int) (x!1 Int)) Int
+    0)
+  (define-fun tan ((x!0 Real)) Real
+    0.0)
+  (define-fun mapGet ((x!0 Int) (x!1 Int)) Int
+    0)
+  (define-fun strEqualsIC ((x!0 Int) (x!1 Int)) Int
+    0)
+  (define-fun floatArrGet ((x!0 Int) (x!1 Int)) Real
+    0.0)
+)
+(declare-fun Exc () Int)
+(declare-fun UnpArrayResult () Int)
+(declare-fun Unp0_len () Int)
+(declare-fun Ret () Int)
+(declare-fun Unp0_0 () Int)
+(declare-fun Unp0_1 () Int)
+(declare-fun Unp0_2 () Int)
+(let ((a!1 (and (= UnpArrayResult 6)
+                (not (= UnpArrayResult 5))
+                (> UnpArrayResult 0)))
+      (a!2 (and (= UnpArrayResult 7)
+                (not (= UnpArrayResult 6))
+                (not (= UnpArrayResult 5))
+                (> UnpArrayResult 0)))
+      (a!3 (and (not (= UnpArrayResult 7))
+                (not (= UnpArrayResult 6))
+                (not (= UnpArrayResult 5))
+                (> UnpArrayResult 0)))
+      (a!5 (and (<= UnpArrayResult 0)
+                (<= Unp0_1 94)
+                (>= Unp0_1 0)
+                (<= Unp0_0 94)
+                (>= Unp0_0 0)
+                (= Unp0_len 2)
+                (not (= Unp0_len 1))
+                (> Unp0_len 0)
+                (>= Unp0_len 0)))
+      (a!6 (= Ret (+ (mod (+ Unp0_0 32) 65536) 0)))
+      (a!7 (and (and (= UnpArrayResult 5) (> UnpArrayResult 0))
+                (<= Unp0_1 94)
+                (>= Unp0_1 0)
+                (<= Unp0_0 94)
+                (>= Unp0_0 0)
+                (= Unp0_len 2)
+                (not (= Unp0_len 1))
+                (> Unp0_len 0)
+                (>= Unp0_len 0)
+                (= Ret Unp0_0)
+                (= Exc 0)))
+      (a!11 (and (> Unp0_1 94) (>= Unp0_1 0) (<= Unp0_0 94) (>= Unp0_0 0)))
+      (a!13 (and (< Unp0_1 0) (<= Unp0_0 94) (>= Unp0_0 0)))
+      (a!15 (and (and (> Unp0_0 94) (>= Unp0_0 0))
+                 (= Unp0_len 2)
+                 (not (= Unp0_len 1))
+                 (> Unp0_len 0)
+                 (>= Unp0_len 0)
+                 (= Ret 1)
+                 (= Exc 0)))
+      (a!16 (and (< Unp0_0 0)
+                 (= Unp0_len 2)
+                 (not (= Unp0_len 1))
+                 (> Unp0_len 0)
+                 (>= Unp0_len 0)
+                 (= Ret 1)
+                 (= Exc 0)))
+      (a!17 (and (> Unp0_2 94)
+                 (>= Unp0_2 0)
+                 (<= Unp0_1 94)
+                 (>= Unp0_1 0)
+                 (<= Unp0_0 94)
+                 (>= Unp0_0 0)
+                 (not (= Unp0_len 2))
+                 (not (= Unp0_len 1))
+                 (> Unp0_len 0)
+                 (>= Unp0_len 0)
+                 (= Ret 1)
+                 (= Exc 0)))
+      (a!18 (and (<= UnpArrayResult 0)
+                 (<= Unp0_2 94)
+                 (>= Unp0_2 0)
+                 (<= Unp0_1 94)
+                 (>= Unp0_1 0)
+                 (<= Unp0_0 94)
+                 (>= Unp0_0 0)
+                 (not (= Unp0_len 2))
+                 (not (= Unp0_len 1))
+                 (> Unp0_len 0)
+                 (>= Unp0_len 0)))
+      (a!19 (and (and (= UnpArrayResult 5) (> UnpArrayResult 0))
+                 (<= Unp0_2 94)
+                 (>= Unp0_2 0)
+                 (<= Unp0_1 94)
+                 (>= Unp0_1 0)
+                 (<= Unp0_0 94)
+                 (>= Unp0_0 0)
+                 (not (= Unp0_len 2))
+                 (not (= Unp0_len 1))
+                 (> Unp0_len 0)
+                 (>= Unp0_len 0)
+                 (= Ret Unp0_0)
+                 (= Exc 0)))
+      (a!23 (and (< Unp0_2 0)
+                 (<= Unp0_1 94)
+                 (>= Unp0_1 0)
+                 (<= Unp0_0 94)
+                 (>= Unp0_0 0)
+                 (not (= Unp0_len 2))
+                 (not (= Unp0_len 1))
+                 (> Unp0_len 0)
+                 (>= Unp0_len 0)
+                 (= Ret 1)
+                 (= Exc 0)))
+      (a!26 (and (and (> Unp0_0 94) (>= Unp0_0 0))
+                 (not (= Unp0_len 2))
+                 (not (= Unp0_len 1))
+                 (> Unp0_len 0)
+                 (>= Unp0_len 0)
+                 (= Ret 1)
+                 (= Exc 0)))
+      (a!27 (and (< Unp0_0 0)
+                 (not (= Unp0_len 2))
+                 (not (= Unp0_len 1))
+                 (> Unp0_len 0)
+                 (>= Unp0_len 0)
+                 (= Ret 1)
+                 (= Exc 0)))
+      (a!28 (= Ret (+ (mod (+ Unp0_1 32) 65536) 0))))
+(let ((a!4 (or (and (<= UnpArrayResult 0) (< Unp0_len 0) (= Ret 0) (= Exc 0))
+               (and (and (= UnpArrayResult 5) (> UnpArrayResult 0))
+                    (< Unp0_len 0)
+                    (= Ret 0)
+                    (= Exc 0))
+               (and a!1 (< Unp0_len 0) (= Ret 0) (= Exc 0))
+               (and a!2 (< Unp0_len 0) (= Ret 0) (= Exc 0))
+               (and a!3 (< Unp0_len 0) (= Ret 0) (= Exc 0))
+               (and (<= UnpArrayResult 0)
+                    (<= Unp0_len 0)
+                    (>= Unp0_len 0)
+                    (= Ret 0)
+                    (= Exc 0))
+               (and (and (= UnpArrayResult 5) (> UnpArrayResult 0))
+                    (<= Unp0_len 0)
+                    (>= Unp0_len 0)
+                    (= Ret 0)
+                    (= Exc 0))
+               (and a!1 (<= Unp0_len 0) (>= Unp0_len 0) (= Ret 0) (= Exc 0))
+               (and a!2 (<= Unp0_len 0) (>= Unp0_len 0) (= Ret 0) (= Exc 0))
+               (and a!3 (<= Unp0_len 0) (>= Unp0_len 0) (= Ret 0) (= Exc 0))
+               (and (<= UnpArrayResult 0)
+                    (<= Unp0_0 94)
+                    (>= Unp0_0 0)
+                    (= Unp0_len 1)
+                    (> Unp0_len 0)
+                    (>= Unp0_len 0)
+                    (= Ret 0)
+                    (= Exc 0))
+               (and (and (= UnpArrayResult 5) (> UnpArrayResult 0))
+                    (<= Unp0_0 94)
+                    (>= Unp0_0 0)
+                    (= Unp0_len 1)
+                    (> Unp0_len 0)
+                    (>= Unp0_len 0)
+                    (= Ret Unp0_0)
+                    (= Exc 0))
+               (and a!1
+                    (<= Unp0_0 94)
+                    (>= Unp0_0 0)
+                    (= Unp0_len 1)
+                    (> Unp0_len 0)
+                    (>= Unp0_len 0)
+                    (= Ret 0)
+                    (= Exc 0))
+               (and a!2
+                    (<= Unp0_0 94)
+                    (>= Unp0_0 0)
+                    (= Unp0_len 1)
+                    (> Unp0_len 0)
+                    (>= Unp0_len 0)
+                    (= Ret 0)
+                    (= Exc 0))
+               (and a!3
+                    (<= Unp0_0 94)
+                    (>= Unp0_0 0)
+                    (= Unp0_len 1)
+                    (> Unp0_len 0)
+                    (>= Unp0_len 0)
+                    (= Ret 0)
+                    (= Exc 0))
+               (and (and (> Unp0_0 94) (>= Unp0_0 0))
+                    (= Unp0_len 1)
+                    (> Unp0_len 0)
+                    (>= Unp0_len 0)
+                    (= Ret 1)
+                    (= Exc 0))
+               (and (< Unp0_0 0)
+                    (= Unp0_len 1)
+                    (> Unp0_len 0)
+                    (>= Unp0_len 0)
+                    (= Ret 1)
+                    (= Exc 0))))
+      (a!8 (and a!1
+                (<= Unp0_1 94)
+                (>= Unp0_1 0)
+                (<= Unp0_0 94)
+                (>= Unp0_0 0)
+                (= Unp0_len 2)
+                (not (= Unp0_len 1))
+                (> Unp0_len 0)
+                (>= Unp0_len 0)
+                (= Ret Unp0_1)
+                (= Exc 0)))
+      (a!9 (and a!2
+                (<= Unp0_1 94)
+                (>= Unp0_1 0)
+                (<= Unp0_0 94)
+                (>= Unp0_0 0)
+                (= Unp0_len 2)
+                (not (= Unp0_len 1))
+                (> Unp0_len 0)
+                (>= Unp0_len 0)
+                (= Ret 0)
+                (= Exc 0)))
+      (a!10 (and a!3
+                 (<= Unp0_1 94)
+                 (>= Unp0_1 0)
+                 (<= Unp0_0 94)
+                 (>= Unp0_0 0)
+                 (= Unp0_len 2)
+                 (not (= Unp0_len 1))
+                 (> Unp0_len 0)
+                 (>= Unp0_len 0)
+                 (= Ret 0)
+                 (= Exc 0)))
+      (a!12 (and a!11
+                 (= Unp0_len 2)
+                 (not (= Unp0_len 1))
+                 (> Unp0_len 0)
+                 (>= Unp0_len 0)
+                 (= Ret 1)
+                 (= Exc 0)))
+      (a!14 (and a!13
+                 (= Unp0_len 2)
+                 (not (= Unp0_len 1))
+                 (> Unp0_len 0)
+                 (>= Unp0_len 0)
+                 (= Ret 1)
+                 (= Exc 0)))
+      (a!20 (and a!1
+                 (<= Unp0_2 94)
+                 (>= Unp0_2 0)
+                 (<= Unp0_1 94)
+                 (>= Unp0_1 0)
+                 (<= Unp0_0 94)
+                 (>= Unp0_0 0)
+                 (not (= Unp0_len 2))
+                 (not (= Unp0_len 1))
+                 (> Unp0_len 0)
+                 (>= Unp0_len 0)
+                 (= Ret Unp0_1)
+                 (= Exc 0)))
+      (a!21 (and a!2
+                 (<= Unp0_2 94)
+                 (>= Unp0_2 0)
+                 (<= Unp0_1 94)
+                 (>= Unp0_1 0)
+                 (<= Unp0_0 94)
+                 (>= Unp0_0 0)
+                 (not (= Unp0_len 2))
+                 (not (= Unp0_len 1))
+                 (> Unp0_len 0)
+                 (>= Unp0_len 0)
+                 (= Ret Unp0_2)
+                 (= Exc 0)))
+      (a!22 (and a!3
+                 (<= Unp0_2 94)
+                 (>= Unp0_2 0)
+                 (<= Unp0_1 94)
+                 (>= Unp0_1 0)
+                 (<= Unp0_0 94)
+                 (>= Unp0_0 0)
+                 (not (= Unp0_len 2))
+                 (not (= Unp0_len 1))
+                 (> Unp0_len 0)
+                 (>= Unp0_len 0)
+                 (= Ret 0)
+                 (= Exc 0)))
+      (a!24 (and a!11
+                 (not (= Unp0_len 2))
+                 (not (= Unp0_len 1))
+                 (> Unp0_len 0)
+                 (>= Unp0_len 0)
+                 (= Ret 1)
+                 (= Exc 0)))
+      (a!25 (and a!13
+                 (not (= Unp0_len 2))
+                 (not (= Unp0_len 1))
+                 (> Unp0_len 0)
+                 (>= Unp0_len 0)
+                 (= Ret 1)
+                 (= Exc 0))))
+(let ((a!29 (= (or a!4
+                   (and a!5 a!6 (= Exc 0))
+                   a!7
+                   a!8
+                   a!9
+                   a!10
+                   a!12
+                   a!14
+                   a!15
+                   a!16
+                   a!17
+                   (and a!18 a!6 (= Exc 0))
+                   a!19
+                   a!20
+                   a!21
+                   a!22
+                   a!23
+                   a!24
+                   a!25
+                   a!26
+                   a!27)
+               (or a!4
+                   (and a!5 a!28 (= Exc 0))
+                   a!7
+                   a!8
+                   a!9
+                   a!10
+                   a!12
+                   a!14
+                   a!15
+                   a!16
+                   a!17
+                   (and a!18 a!28 (= Exc 0))
+                   a!19
+                   a!20
+                   a!21
+                   a!22
+                   a!23
+                   a!24
+                   a!25
+                   a!26
+                   a!27))))
+  (not a!29))))

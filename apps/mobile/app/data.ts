@@ -115,3 +115,4 @@ export const emergencyContactKey = "@addisgo/emergency-contact";
 export const languageKey = "@addisgo/language";
 export const riderProfileKey = "@addisgo/profile";
 export const recentSearchesKey = "@addisgo/recent-searches";
+export const tripRemindersKey = "@addisgo/trip-reminders";

@@ -1,0 +1,201 @@
+--- a/README.md
++++ b/README.md
+@@ -6,13 +6,13 @@
+ [ARDiff](https://github.com/resess/ARDiff), and candidates that disagree with
+ the majority are repaired with the help of ARDiff's counterexamples.
+ 
+-Every equivalence verdict in this project comes from ARDiff's symbolic
+-execution and SMT solving. No testing is used to decide equivalence; random
+-testing appears only as an independent check of ARDiff itself (see
+-[Validation](#validation)).
+-
+-A substantial part of the work was making ARDiff **sound** on LLM-generated
+-code: the original tool, applied to independently written programs, could
++The default pipeline uses ARDiff's bounded symbolic execution and SMT
++solving. The opt-in numeric verifiers encode supported expressions directly
++in Z3. JVM executions independently replay counterexamples and check selected
++inputs. See [Validation](#validation) and [Thesis evaluation](#thesis-evaluation).
++
++A substantial part of the work was correcting identified sources of
++false equivalence on LLM-generated code: the original tool, applied to independently written programs, could
+ report `EQUIVALENT` for programs that are not equivalent. The fixes are
+ described in [Changes to ARDiff](#changes-to-ardiff-jpf-core-and-jpf-symbc).
+ 
+@@ -28,7 +28,9 @@
+ - [Output](#output)
+ - [What a verdict means](#what-a-verdict-means)
+ - [Changes to ARDiff, jpf-core and jpf-symbc](#changes-to-ardiff-jpf-core-and-jpf-symbc)
++- [Verification scope](#verification-scope)
+ - [Validation](#validation)
++- [Thesis evaluation](#thesis-evaluation)
+ - [Latest results](#latest-results)
+ - [Known limitations](#known-limitations)
+ - [Rebuilding ARDiff after source changes](#rebuilding-ardiff-after-source-changes)
+@@ -212,8 +214,8 @@
+ 
+ ## What a verdict means
+ 
+-ARDiff performs **bounded** symbolic equivalence checking. A verdict always
+-refers to the following input domain:
++The default JPF-based ARDiff comparison uses the following bounded input
++domain. The opt-in numeric entry points have the domains in [Verification scope](#verification-scope).
+ 
+ | Aspect             | Bound                                                          |
+ |--------------------|----------------------------------------------------------------|
+@@ -319,7 +321,7 @@
+ | ARDiff pairs EQUIVALENT                 | 77 |
+ | ARDiff pairs NOT EQUIVALENT             | 6 |
+ | ARDiff pairs UNKNOWN                    | 7 |
+-| decided verdicts confirmed by the oracle | 83 / 83 |
++| decided verdicts checked against the oracle | 83 / 83 |
+ | wrong verdicts found                    | 0 |
+ 
+ The 7 `UNKNOWN` pairs: 4 solver timeouts on non-linear arithmetic (Java/14,
+@@ -597,6 +599,59 @@
+ python -m unittest discover -s tests -p test_ardiff_float64.py -v
+ ```
+ 
++## Verification scope
++
++| Task | Implemented observation | Domain and limits |
++|---|---|---|
++| 1. Array results | Nullness, length, and ordered elements of returned `int[]` | Returned lengths 0–4. A reachable longer result yields `UNKNOWN`. |
++| 2. Reference state | Caller-visible `int[]` elements after normal completion and explicitly named fields on a generated record-shaped Java class | Nullable arrays of length 0–3 by default. The first two array arguments may share a reference. The opt-in object API models one nullable input with 1–3 mutable `int` fields. |
++| 3. Collections and strings | Ordered list post-state and a method's integer return. String character observations and integer return | Opt-in APIs. Nullable `ArrayList<Integer>` inputs of length 0–3 with non-null elements. Nullable printable-ASCII strings of length 0–3 support null checks, `length()`, and fixed-index `charAt()`. |
++| 4. Numeric semantics | Exact Java `int` wraparound and strict binary64 results under `Double.doubleToLongBits` | Opt-in numeric APIs cover the full input value domain for the supported single-return expression fragments. The floating-point observation distinguishes signed zero and canonicalizes NaN payloads. |
++
++A verdict is relative to its input domain, supported operations, and observable
++outputs. The JPF-based checks also depend on their search bounds and modeled
++library behavior. For reference-state comparisons, the observation currently
++covers normal completion. Aliasing beyond the modeled array pair, nested object
++graphs, and mutations on exceptional exits remain open.
++
++The repository contains the focused tests under `tests/test_ardiff_*.py`.
++Build both numeric verifiers and the modified JPF peer using the instructions
++above before running the full suite:
++
++```powershell
++python -m unittest discover -s tests -p 'test_ardiff_*.py' -v
++```
++
++## Thesis evaluation
++
++### Reproducible numeric pilot
++
++The numeric boundary panel compares solver verdicts with an independently
++compiled Java program on eight known-answer pairs. It evaluates four
++`int` pairs on eight inputs and four `double` pairs on twelve inputs.
++It also checks both JVM outputs for every solver-generated witness. The
++panel yielded four equivalent and four non-equivalent verdicts, and all four
++witnesses reproduced. A finite panel can refute an equivalence claim or
++check a witness. Agreement on the panel alone gives evidence limited to the
++sampled inputs.
++
++```powershell
++python -m unittest discover -s tests -p test_ardiff_numeric_boundary_panel.py -v
++```
++
++### Next research improvements
++
++| Priority | Improvement | Evidence to collect |
++|---|---|---|
++| 1 | Build a versioned, held-out corpus of equivalent pairs and semantic mutants, grouped by Java feature and task. Include hard cases that exercise overflow, exceptions, null, aliasing, ordering, and rounding. | Publish task IDs, pair labels and how they were established, input domains, observation rules, seeds, and exact replay commands. |
++| 2 | Compare the upstream verifier, the current verifier, and feature-disabled variants on matched pairs. Use common bounds and observables for head-to-head results. Report newly covered semantics separately. | Record decisions, false equivalences, false non-equivalences, `UNKNOWN` reasons, witness replay outcomes, and wall-clock time under a fixed budget. |
++| 3 | Measure whether formal feedback helps repair. Assign the same faulty candidates to no-feedback, raw-counterexample, and structured-counterexample conditions. Hold the model, prompt budget, and repair attempts fixed. | Evaluate repairs against independently checked references. Report paired repair-rate differences and confidence intervals resampled by task, with `UNKNOWN` and timeouts visible in the denominators. |
++| 4 | Extend the observation model only after measuring where it abstains or disagrees. Start with caller-visible state on exceptional exits and numeric operations that can throw. | Add paired known-answer cases for every new rule, validate counterexamples on the JVM, and compare the increase in decision coverage with the change in incorrect-verdict rate. |
++
++The smoke and regression suites establish known-answer behavior for their
++fixtures. A thesis-level comparison needs the held-out corpus, reproducible
++baseline runs, and independent repair scoring described above.
++
+ ## Credits
+ 
+ - **ARDiff**: S. Badihi, F. Akinotcho, Y. Li, J. Rubin. *ARDiff: Scaling
+--- /dev/null
++++ b/tests/test_ardiff_numeric_boundary_panel.py
+@@ -0,0 +1,85 @@
++"""Independent JVM checks for known numeric pairs and solver-generated witnesses."""
++
++import subprocess
++import tempfile
++import unittest
++from pathlib import Path
++
++from config import JAVA_PATH, JAVAC_PATH, WORKSPACE_DIR
++from pipeline.ardiff_float64 import run_ardiff_float64
++from pipeline.ardiff_int32 import run_ardiff_int32
++
++
++class NumericBoundaryPanelTests(unittest.TestCase):
++    def check_panel(self, java_type, verifier, cases, inputs):
++        is_double = java_type == "double"
++        modifier = "strictfp " if is_double else ""
++        declarations = []
++        checks = [f"{java_type}[] inputs = {{{', '.join(inputs)}}};"]
++
++        def observable(expression):
++            return f"Double.doubleToLongBits({expression})" if is_double else expression
++
++        def literal(raw):
++            return f"Double.longBitsToDouble(0x{raw}L)" if is_double else raw
++
++        def expected_bits(raw):
++            return f"0x{raw}L" if is_double else raw
++
++        for index, (name, first, second, expected) in enumerate(cases):
++            a, b = f"first{index}", f"second{index}"
++            prefix = f"public static {modifier}{java_type}"
++            method_a = f"{prefix} {a}({java_type} x) {{ return {first}; }}"
++            method_b = f"{prefix} {b}({java_type} x) {{ return {second}; }}"
++            declarations.extend((method_a, method_b))
++            result = verifier(method_a, method_b)
++            with self.subTest(case=name):
++                self.assertIs(result["equivalent"], expected, result["raw_output"] or result["error"])
++                checks.append(
++                    f'boolean differs{index} = false;'
++                    f' for ({java_type} x : inputs) {{'
++                    f' differs{index} |= {observable(a + "(x)")} != {observable(b + "(x)")}; }}'
++                    f' if (differs{index} == {str(expected).lower()}) throw new AssertionError("{name} panel");'
++                )
++                if not expected:
++                    _, input_line, return_line = result["raw_output"].splitlines()
++                    witness = literal(input_line.split("=", 1)[1])
++                    expected_a, expected_b = map(expected_bits, return_line.split("=", 1)[1].split(","))
++                    checks.append(
++                        f'if ({observable(a + "(" + witness + ")")} != {expected_a}'
++                        f' || {observable(b + "(" + witness + ")")} != {expected_b})'
++                        f' throw new AssertionError("{name} witness");'
++                    )
++
++        with tempfile.TemporaryDirectory(dir=WORKSPACE_DIR) as directory:
++            path = Path(directory) / "BoundaryPanel.java"
++            path.write_text(
++                "public class BoundaryPanel {\n" + "\n".join(declarations)
++                + "\npublic static void main(String[] args) {\n"
++                + "\n".join(checks) + "\n}\n}\n", encoding="utf-8",
++            )
++            subprocess.run([JAVAC_PATH, str(path)], check=True, timeout=30)
++            subprocess.run([JAVA_PATH, "-cp", directory, "BoundaryPanel"], check=True, timeout=15)
++
++    def test_int32_boundary_panel(self):
++        self.check_panel("int", run_ardiff_int32, (
++            ("increment overflow", "x + 1 > x ? 1 : 0", "1", False),
++            ("negation overflow", "-x < 0 ? 1 : 0", "x > 0 ? 1 : 0", False),
++            ("wraparound multiplication", "x * 2", "x << 1", True),
++            ("masked shift", "x >>> 32", "x", True),
++        ), ("Integer.MIN_VALUE", "Integer.MIN_VALUE + 1", "-1", "0", "1",
++            "1073741824", "Integer.MAX_VALUE - 1", "Integer.MAX_VALUE"))
++
++    def test_float64_boundary_panel(self):
++        self.check_panel("double", run_ardiff_float64, (
++            ("negative zero", "x + 0.0", "x", False),
++            ("NaN comparison", "x == x ? 1.0 : 0.0", "1.0", False),
++            ("NaN predicate", "Double.isNaN(x) ? 1.0 : 0.0", "x != x ? 1.0 : 0.0", True),
++            ("underflow tie", "Double.MIN_VALUE / 2.0", "0.0", True),
++        ), ("Double.NEGATIVE_INFINITY", "-Double.MAX_VALUE", "-Double.MIN_NORMAL",
++            "-Double.MIN_VALUE", "-0.0", "0.0", "Double.MIN_VALUE", "Double.MIN_NORMAL",
++            "1.0", "Double.MAX_VALUE", "Double.POSITIVE_INFINITY", "Double.NaN"))
++
++
++if __name__ == "__main__":
++    unittest.main()

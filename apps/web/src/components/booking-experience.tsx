@@ -15,7 +15,26 @@ const previewTrips: Trip[] = [
 ];
 const seats = ["1A", "1B", "1C", "1D", "2A", "2B", "2C", "2D"];
 const unavailableSeats = new Set(["1B", "2C"]);
+const routeOptions = {
+  city: {
+    origins: ["Megenagna", "Mexico Square", "Piassa", "Bole", "Lideta"],
+    destinations: ["Mexico Square", "Megenagna", "Piassa", "Bole", "Lideta"],
+  },
+  intercity: {
+    origins: ["Addis Ababa Bus Terminal", "Bahir Dar Bus Station", "Hawassa Bus Station", "Dire Dawa Terminal"],
+    destinations: ["Bahir Dar Bus Station", "Addis Ababa Bus Terminal", "Hawassa Bus Station", "Dire Dawa Terminal"],
+  },
+} as const;
 const formatFare = (fare: number) => new Intl.NumberFormat("en-US").format(fare);
+type RecentSearch = {
+  service: ServiceType;
+  origin: string;
+  destination: string;
+};
+type SeatHold = {
+  token: string;
+  expiresAt: string;
+};
 const readableError = (value: unknown, fallback: string) => {
   if (typeof value === "string" && value.trim()) return value;
   if (value && typeof value === "object") {
@@ -35,10 +54,15 @@ const copy = {
 export default function BookingExperience() {
   const [service, setService] = useState<ServiceType>("city");
   const [searched, setSearched] = useState(false);
+  const [journeyDetails, setJourneyDetails] = useState<Trip | null>(null);
   const [selectedTrip, setSelectedTrip] = useState<Trip | null>(null);
-  const [selectedSeat, setSelectedSeat] = useState("1A");
+  const [selectedSeats, setSelectedSeats] = useState<string[]>([]);
+  const [seatPreference, setSeatPreference] = useState<"Any" | "Window" | "Aisle">("Any");
+  const [seatHolds, setSeatHolds] = useState<Record<string, SeatHold>>({});
+  const [passengers, setPassengers] = useState(1);
   const [isBooking, setIsBooking] = useState(false);
   const [notice, setNotice] = useState("");
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [confirmation, setConfirmation] = useState<{ title: string; detail: string; ticket?: string } | null>(null);
   const [language, setLanguage] = useState<"EN" | "አማ">("EN");
   const [liveTrips, setLiveTrips] = useState<Trip[]>([]);
@@ -46,19 +70,125 @@ export default function BookingExperience() {
   const [authOpen, setAuthOpen] = useState(false);
   const [phone, setPhone] = useState("");
   const [otp, setOtp] = useState("");
+  const [otpRequested, setOtpRequested] = useState(false);
   const [authStatus, setAuthStatus] = useState("");
   const [demoSignedIn, setDemoSignedIn] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [paymentState, setPaymentState] = useState<"ready" | "processing" | "success">("ready");
+  const [continueAfterSignIn, setContinueAfterSignIn] = useState(false);
+  const [origin, setOrigin] = useState("Megenagna");
+  const [destination, setDestination] = useState("Mexico Square");
+  const [travelDate, setTravelDate] = useState("");
+  const [minimumTravelDate, setMinimumTravelDate] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [savedTripIds, setSavedTripIds] = useState<string[]>([]);
+  const [savedJourneyRecords, setSavedJourneyRecords] = useState<Record<string, string>>({});
+  const [resultSort, setResultSort] = useState<"soonest" | "fare" | "seats">("soonest");
+  const [timeFilter, setTimeFilter] = useState<"all" | "morning" | "afternoon" | "evening">("all");
+  const [seatFilter, setSeatFilter] = useState<"all" | "available" | "plenty">("all");
+  const [recentSearches, setRecentSearches] = useState<RecentSearch[]>([]);
+  const [resultsExpanded, setResultsExpanded] = useState(false);
+  const [homeInfoTab, setHomeInfoTab] = useState<"alerts" | "guide">("alerts");
   const t = copy[language];
   const allTrips = liveTrips.length ? liveTrips : previewTrips;
-  const activeTrips = useMemo(() => allTrips.filter((trip) => trip.service === service), [allTrips, service]);
-  const routeCopy = service === "city"
-    ? { from: "Megenagna", to: "Mexico Square", date: "Today · 30 Oct" }
-    : { from: "Addis Ababa Bus Terminal", to: "Bahir Dar Bus Station", date: "Sat · 31 Oct" };
+  const activeTrips = useMemo(() => {
+    const uniqueTrips = new Map<string, Trip>();
+    allTrips
+      .filter((trip) => trip.service === service)
+      .forEach((trip) => {
+        const key = [trip.service, trip.label, trip.operator, trip.origin, trip.destination, trip.departure].join("|");
+        if (!uniqueTrips.has(key)) uniqueTrips.set(key, trip);
+      });
+    return Array.from(uniqueTrips.values());
+  }, [allTrips, service]);
+  const originOptions = useMemo(() => {
+    const liveOptions = Array.from(new Set(activeTrips.map((trip) => trip.origin)));
+    return liveOptions.length ? liveOptions : [...routeOptions[service].origins];
+  }, [activeTrips, service]);
+  const destinationOptions = useMemo(() => {
+    const matchingOrigin = activeTrips
+      .filter((trip) => trip.origin === origin)
+      .map((trip) => trip.destination);
+    const liveOptions = Array.from(new Set(matchingOrigin));
+    return liveOptions.length ? liveOptions : [...routeOptions[service].destinations];
+  }, [activeTrips, origin, service]);
+  const quickJourneys = useMemo(() => {
+    const pairs = new Map<string, [string, string]>();
+    activeTrips.forEach((trip) => {
+      const key = `${trip.origin}|${trip.destination}`;
+      if (!pairs.has(key)) pairs.set(key, [trip.origin, trip.destination]);
+    });
+    return Array.from(pairs.values()).slice(0, 3);
+  }, [activeTrips]);
+  const recentLocations = useMemo(() => {
+    const locations = recentSearches
+      .filter((item) => item.service === service)
+      .flatMap((item) => [item.origin, item.destination]);
+    return Array.from(new Set(locations));
+  }, [recentSearches, service]);
+  const routeError = origin === destination
+    ? (language === "EN" ? "Choose two different locations." : "ሁለት የተለያዩ ቦታዎችን ይምረጡ።")
+    : "";
+  const dateError = !travelDate
+    ? (language === "EN" ? "Select a travel date to continue." : "ለመቀጠል የጉዞ ቀን ይምረጡ።")
+    : "";
+  const visibleTrips = useMemo(() => {
+    const routeMatches = searched ? activeTrips.filter(
+      (trip) => trip.origin === origin
+        && trip.destination === destination
+        && (!trip.departureIso || !travelDate || trip.departureIso.slice(0, 10) === travelDate),
+    ) : activeTrips;
+    const matches = routeMatches.filter((trip) => {
+      const hour = Number(trip.departure.split(":")[0]);
+      const matchesTime = timeFilter === "all"
+        || (timeFilter === "morning" && hour < 12)
+        || (timeFilter === "afternoon" && hour >= 12 && hour < 17)
+        || (timeFilter === "evening" && hour >= 17);
+      const matchesSeats = seatFilter === "all"
+        || (seatFilter === "available" && trip.seats > 0)
+        || (seatFilter === "plenty" && trip.seats >= 10);
+      return matchesTime && matchesSeats;
+    });
+    return [...matches].sort((first, second) => {
+      if (resultSort === "fare") return first.fare - second.fare;
+      if (resultSort === "seats") return second.seats - first.seats;
+      return first.departure.localeCompare(second.departure);
+    });
+  }, [activeTrips, destination, origin, resultSort, searched, seatFilter, timeFilter, travelDate]);
+  const selectedTotal = selectedTrip ? selectedTrip.fare * passengers : 0;
+  const displayedTrips = searched || resultsExpanded ? visibleTrips : visibleTrips.slice(0, 2);
+  const lowestVisibleFare = visibleTrips.length ? Math.min(...visibleTrips.map((trip) => trip.fare)) : 0;
 
   useEffect(() => {
-    setDemoSignedIn(window.localStorage.getItem("addisgo-demo-signed-in") === "true");
+    const today = new Date().toISOString().slice(0, 10);
+    setTravelDate(today);
+    setMinimumTravelDate(today);
+    if (window.localStorage.getItem("addisgo-preferred-language") === "Amharic") setLanguage("አማ");
+    void createClient().auth.getSession().then(({ data }) => {
+      if (!data.session?.user) return;
+      window.localStorage.setItem("addisgo-rider-id", data.session.user.id);
+      window.localStorage.setItem("addisgo-signed-in", "true");
+      setDemoSignedIn(true);
+    }).catch(() => {
+      setDemoSignedIn(window.localStorage.getItem("addisgo-signed-in") === "true");
+    });
+    try {
+      setRecentSearches(JSON.parse(window.localStorage.getItem("addisgo-recent-searches") ?? "[]") as RecentSearch[]);
+    } catch {
+      setRecentSearches([]);
+    }
+    try {
+      const savedSearch = JSON.parse(window.localStorage.getItem("addisgo-saved-search") ?? "null") as { service: ServiceType; origin: string; destination: string } | null;
+      if (savedSearch) {
+        setService(savedSearch.service);
+        setOrigin(savedSearch.origin);
+        setDestination(savedSearch.destination);
+        setSearched(true);
+        window.localStorage.removeItem("addisgo-saved-search");
+      }
+    } catch {
+      window.localStorage.removeItem("addisgo-saved-search");
+    }
     const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
     fetch(`${apiUrl}/api/v1/trips`)
       .then((response) => response.ok ? response.json() : Promise.reject(new Error("Schedule unavailable")))
@@ -70,132 +200,1083 @@ export default function BookingExperience() {
       .catch(() => setScheduleState("preview"));
   }, []);
 
+  useEffect(() => {
+    void (async () => {
+      const { data } = await createClient().auth.getSession();
+      if (!data.session) { setUnreadNotifications(0); return; }
+      try {
+        const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+        const response = await fetch(`${apiUrl}/api/v1/notifications`, { headers: { Authorization: `Bearer ${data.session.access_token}` } });
+        const notifications = await response.json().catch(() => []);
+        if (response.ok && Array.isArray(notifications)) setUnreadNotifications(notifications.filter((notification) => !notification.read_at).length);
+      } catch {
+        setUnreadNotifications(0);
+      }
+    })();
+  }, [demoSignedIn]);
+
+  useEffect(() => {
+    void (async () => {
+      const { data } = await createClient().auth.getSession();
+      if (!data.session) { setSavedTripIds([]); setSavedJourneyRecords({}); return; }
+      try {
+        const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+        const response = await fetch(`${apiUrl}/api/v1/saved-journeys`, { headers: { Authorization: `Bearer ${data.session.access_token}` } });
+        const saved = await response.json().catch(() => []);
+        if (!response.ok || !Array.isArray(saved)) return;
+        const records = Object.fromEntries(saved.flatMap((item) => {
+          const journey = item.journey as Record<string, unknown> | null;
+          return typeof item.id === "string" && typeof journey?.id === "string" ? [[journey.id, item.id]] : [];
+        }));
+        setSavedJourneyRecords(records);
+        setSavedTripIds(Object.keys(records));
+      } catch {
+        setSavedTripIds([]);
+      }
+    })();
+  }, [demoSignedIn]);
+
+  useEffect(() => {
+    if (!originOptions.includes(origin)) {
+      setOrigin(originOptions[0] ?? "");
+      setSearched(false);
+      return;
+    }
+    if (!destinationOptions.includes(destination) || destination === origin) {
+      setDestination(destinationOptions.find((option) => option !== origin) ?? destinationOptions[0] ?? "");
+      setSearched(false);
+    }
+  }, [destination, destinationOptions, origin, originOptions]);
+
   function selectService(nextService: ServiceType) {
-    setService(nextService); setSearched(false); setSelectedTrip(null); setNotice("");
+    const options = routeOptions[nextService];
+    setService(nextService);
+    setOrigin(options.origins[0]);
+    setDestination(options.destinations[0]);
+    setSearched(false);
+    setResultsExpanded(false);
+    setJourneyDetails(null);
+    setSelectedTrip(null);
+    setSelectedSeats([]);
+    setNotice("");
+  }
+  function swapRoute() {
+    const currentOrigin = origin;
+    setOrigin(destination);
+    setDestination(currentOrigin);
+    setSearched(false);
+  }
+  async function searchRoutes() {
+    if (routeError || dateError) return;
+    setSearching(true);
+    setSelectedTrip(null);
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 450));
+    setSearched(true);
+    setSearching(false);
+    const latest = { service, origin, destination };
+    const nextRecent = [
+      latest,
+      ...recentSearches.filter((item) => !(item.service === service && item.origin === origin && item.destination === destination)),
+    ].slice(0, 8);
+    setRecentSearches(nextRecent);
+    window.localStorage.setItem("addisgo-recent-searches", JSON.stringify(nextRecent));
+    window.location.hash = "routes";
+  }
+  function usePopularJourney(nextOrigin: string, nextDestination: string) {
+    setOrigin(nextOrigin);
+    setDestination(nextDestination);
+    setSearched(true);
+    requestAnimationFrame(() => {
+      document.getElementById("routes")?.scrollIntoView({ behavior: "smooth" });
+    });
   }
   function showConfirmation(title: string, detail: string, ticket?: string) {
     setNotice(detail);
     setConfirmation({ title, detail, ticket });
   }
-  function saveDemoBooking(trip: Trip, referenceOverride?: string) {
-    const reference = referenceOverride ?? `AG-${trip.id.slice(-5).toUpperCase()}-${selectedSeat}`;
-    const current = JSON.parse(window.localStorage.getItem("addisgo-demo-bookings") ?? "[]") as Array<Record<string, unknown>>;
-    const booking = { reference, route: `${trip.origin} → ${trip.destination}`, departure: trip.departure, seat: selectedSeat, fare: trip.fare, coach: trip.coach, status: "Confirmed", createdAt: new Date().toISOString() };
-    window.localStorage.setItem("addisgo-demo-bookings", JSON.stringify([booking, ...current.filter((item) => item.reference !== reference)]));
+  function chooseTrip(trip: Trip) {
+    void releaseSeatHolds();
+    let defaultPassengers = 1;
+    try {
+      const savedProfile = JSON.parse(window.localStorage.getItem("addisgo-rider-profile") ?? "{}") as { defaultPassengers?: number; seatPreference?: "Any" | "Window" | "Aisle" };
+      defaultPassengers = Math.min(4, Math.max(1, Number(savedProfile.defaultPassengers) || 1));
+      setSeatPreference(savedProfile.seatPreference ?? "Any");
+    } catch {
+      defaultPassengers = 1;
+      setSeatPreference("Any");
+    }
+    setSelectedTrip(trip);
+    setSelectedSeats([]);
+    setPassengers(defaultPassengers);
+    setNotice("");
+  }
+  function openJourneyDetails(trip: Trip) {
+    // A journey preview and the seat picker are separate dialogs. Closing any
+    // previous picker first prevents two overlays from competing for clicks.
+    setSelectedTrip(null);
+    setSelectedSeats([]);
+    void releaseSeatHolds();
+    setJourneyDetails(trip);
+  }
+  async function toggleSavedTrip(trip: Trip) {
+    const { data } = await createClient().auth.getSession();
+    if (!data.session) { setAuthOpen(true); setAuthStatus("Sign in to save a journey."); return; }
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+    const savedId = savedJourneyRecords[trip.id];
+    try {
+      if (savedId) {
+        const response = await fetch(`${apiUrl}/api/v1/saved-journeys/${savedId}`, { method: "DELETE", headers: { Authorization: `Bearer ${data.session.access_token}` } });
+        if (!response.ok) throw new Error("Could not remove this saved journey.");
+        setSavedJourneyRecords((current) => { const next = { ...current }; delete next[trip.id]; return next; });
+        setSavedTripIds((current) => current.filter((id) => id !== trip.id));
+        setNotice("Journey removed from saved routes.");
+        return;
+      }
+      const response = await fetch(`${apiUrl}/api/v1/saved-journeys`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session.access_token}` }, body: JSON.stringify({ journey_key: trip.id, journey: trip }) });
+      const saved = await response.json().catch(() => ({}));
+      if (!response.ok || typeof saved.id !== "string") throw new Error(typeof saved.detail === "string" ? saved.detail : "Could not save this journey.");
+      setSavedJourneyRecords((current) => ({ ...current, [trip.id]: saved.id }));
+      setSavedTripIds((current) => [...new Set([...current, trip.id])]);
+      setNotice("Journey saved to your AddisGo account.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not save this journey.");
+    }
+  }
+  function updatePassengerCount(next: number) {
+    const safeCount = Math.min(4, Math.max(1, next));
+    setPassengers(safeCount);
+    setSelectedSeats((current) => current.slice(0, safeCount));
+  }
+  function toggleSeat(seat: string) {
+    if (unavailableSeats.has(seat)) return;
+    setSelectedSeats((current) => {
+      if (current.includes(seat)) return current.filter((item) => item !== seat);
+      if (current.length >= passengers) return current;
+      return [...current, seat];
+    });
+  }
+  async function getAccessToken() {
+    const { data } = await createClient().auth.getSession();
+    return data.session?.access_token ?? null;
+  }
+  async function releaseSeatHolds(holds = seatHolds) {
+    const tokens = Object.values(holds).map((hold) => hold.token);
+    setSeatHolds({});
+    if (!tokens.length || typeof window === "undefined") return;
+    const accessToken = await getAccessToken();
+    if (!accessToken) return;
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+    await Promise.all(tokens.map((token) => fetch(`${apiUrl}/api/v1/seat-holds/${token}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }).catch(() => undefined)));
+  }
+  async function reserveSelectedSeats() {
+    if (!selectedTrip) return false;
+    const accessToken = await getAccessToken();
+    if (!accessToken) return false;
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+    const acquired: Record<string, SeatHold> = {};
+    setIsBooking(true);
+    try {
+      for (const seat of selectedSeats) {
+        const response = await fetch(`${apiUrl}/api/v1/seat-holds`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+          body: JSON.stringify({ trip_id: selectedTrip.id, seat_number: seat }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(readableError(data.detail ?? data, "That seat is no longer available."));
+        acquired[seat] = { token: data.hold_token, expiresAt: data.expires_at };
+      }
+      setSeatHolds(acquired);
+      return true;
+    } catch (error) {
+      await releaseSeatHolds(acquired);
+      setNotice(error instanceof Error ? error.message : "Unable to protect your selected seats. Please try again.");
+      return false;
+    } finally {
+      setIsBooking(false);
+    }
+  }
+  function saveBookingSnapshot(trip: Trip, referenceOverride?: string) {
+    const reference = referenceOverride ?? `AG-${trip.id.slice(-5).toUpperCase()}-${selectedSeats[0]}`;
     window.localStorage.setItem("addisgo-last-ticket", reference);
+    setUnreadNotifications((current) => current + passengers);
     return reference;
   }
   async function confirmBooking() {
     if (!selectedTrip) return;
-    if (!demoSignedIn) { setAuthOpen(true); setAuthStatus("Sign in with the WhatsApp demo before payment."); return; }
+    if (selectedSeats.length !== passengers) {
+      setNotice(`Select ${passengers - selectedSeats.length} more seat${passengers - selectedSeats.length === 1 ? "" : "s"} to continue.`);
+      return;
+    }
+    if (!demoSignedIn) {
+      setContinueAfterSignIn(true);
+      setAuthOpen(true);
+      setAuthStatus("Sign in to securely continue to payment.");
+      return;
+    }
+    const protectedSeats = await reserveSelectedSeats();
+    if (!protectedSeats) return;
     setPaymentState("ready");
     setPaymentOpen(true);
   }
   async function issueBooking() {
-    if (!selectedTrip) return;
+    if (!selectedTrip) return false;
     const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
-    const userId = window.localStorage.getItem("addisgo-demo-user-id");
-    if (!userId) { setAuthOpen(true); setAuthStatus("Sign in before booking."); return; }
+    const accessToken = await getAccessToken();
+    if (!accessToken) { setAuthOpen(true); setAuthStatus("Sign in before booking."); return false; }
     setIsBooking(true); setNotice("");
     try {
-      const response = await fetch(apiUrl + "/api/v1/demo/bookings", {method:"POST",headers:{"Content-Type":"application/json","X-Demo-User-Id":userId},body:JSON.stringify({trip_id:selectedTrip.id,seat_number:selectedSeat,passenger_name:"AddisGo Rider",passenger_phone:phone,total_amount:selectedTrip.fare})});
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(readableError(data.detail ?? data, "Booking service is temporarily unavailable."));
-      const reference = data.reference as string;
-      saveDemoBooking(selectedTrip, reference);
-      showConfirmation("Booking confirmed", "Payment confirmed and your seat is reserved in AddisGo.", reference);
-    } catch {
-      const reference = saveDemoBooking(selectedTrip);
-      showConfirmation("Booking confirmed", "Payment confirmed. Your seat is saved in AddisGo demo mode while the live booking service reconnects.", reference);
+      const bookings = await Promise.all(selectedSeats.map(async (seat) => {
+        const response = await fetch(apiUrl + "/api/v1/bookings", {method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${accessToken}`},body:JSON.stringify({trip_id:selectedTrip.id,seat_number:seat,passenger_name:"AddisGo Rider",passenger_phone:phone,hold_token:seatHolds[seat]?.token})});
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(readableError(data.detail ?? data, "Booking service is temporarily unavailable."));
+        return data as { reference: string };
+      }));
+      const reference = bookings[0]?.reference;
+      saveBookingSnapshot(selectedTrip, reference);
+      showConfirmation("Booking confirmed", `Payment confirmed and ${passengers} seat${passengers === 1 ? " is" : "s are"} reserved in AddisGo.`, reference);
+      setSeatHolds({});
+      return true;
+    } catch (error) {
+      setPaymentOpen(false);
+      await releaseSeatHolds();
+      setNotice(error instanceof Error ? error.message : "Booking service is temporarily unavailable.");
+      return false;
     } finally { setIsBooking(false); }
   }
-  async function completeSimulation() {
+  async function completePayment() {
     setPaymentState("processing");
     await new Promise<void>((resolve) => window.setTimeout(resolve, 1200));
-    await issueBooking();
-    setPaymentState("success");
+    const issued = await issueBooking();
+    if (issued) setPaymentState("success");
+    else setPaymentState("ready");
   }
   async function requestOtp() {
-    if (!phone.startsWith("+251")) { setAuthStatus("Use your number in this format: +2519XXXXXXXX"); return; }
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
-    setAuthStatus("Connecting your rider account...");
-    try {
-      const response = await fetch(`${apiUrl}/api/v1/demo/session`, {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({phone})});
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(readableError(data.detail ?? data, "Sign-in service is temporarily unavailable."));
-      window.localStorage.setItem("addisgo-demo-user-id", data.user_id);
-      window.localStorage.setItem("addisgo-demo-signed-in", "true");
-      setDemoSignedIn(true); 
-      setAuthOpen(false); window.location.hash = "routes";
-    } catch {
-      // Keep the local demonstration usable if Supabase is temporarily unreachable.
-      const demoUserId = `demo-${phone.replace(/\D/g, "")}`;
-      window.localStorage.setItem("addisgo-demo-user-id", demoUserId);
-      window.localStorage.setItem("addisgo-demo-signed-in", "true");
-      setDemoSignedIn(true);
-      
-      setAuthStatus("Demo sign-in complete.");
-      setAuthOpen(false);
-      window.location.hash = "routes";
+    const normalizedPhone = phone.trim();
+    if (!/^\+\d{8,15}$/.test(normalizedPhone)) {
+      setAuthStatus("Enter a valid mobile number with its country code, for example +2519XXXXXXXX.");
+      return;
     }
+    setAuthStatus("Sending your verification code…");
+    const { error } = await createClient().auth.signInWithOtp({ phone: normalizedPhone });
+    if (error) {
+      setAuthStatus(error.message);
+      return;
+    }
+    setPhone(normalizedPhone);
+    setOtp("");
+    setOtpRequested(true);
+    setAuthStatus("Code sent. Enter it below to finish signing in.");
   }
   async function verifyOtp() {
-    if (!otp.trim()) { setAuthStatus("Enter the 6-digit code sent to your phone."); return; }
-    const { error } = await createClient().auth.verifyOtp({ phone, token: otp.trim(), type: "sms" });
-    setAuthStatus(error ? error.message : "You are signed in. You can now make bookings.");
+    if (!otp.trim()) { setAuthStatus("Enter the verification code."); return; }
+    const { data, error } = await createClient().auth.verifyOtp({ phone, token: otp.trim(), type: "sms" });
+    if (error || !data.user) {
+      setAuthStatus(error?.message ?? "We could not verify that code. Try again.");
+      return;
+    }
+    window.localStorage.setItem("addisgo-rider-id", data.user.id);
+    window.localStorage.setItem("addisgo-signed-in", "true");
+    window.localStorage.setItem("addisgo-rider-phone", phone);
+    setDemoSignedIn(true);
+    setAuthStatus("");
+    setAuthOpen(false);
+    if (continueAfterSignIn && selectedTrip && selectedSeats.length === passengers) {
+      setPaymentState("ready");
+      setPaymentOpen(true);
+      setContinueAfterSignIn(false);
+    } else window.location.hash = "routes";
   }
 
   return <main className="page-shell min-h-screen bg-[var(--paper)]">
-    <header className="sticky top-0 z-40 border-b border-white/10 bg-[var(--green-dark)]/95 text-white backdrop-blur">
+    <header className="rider-header sticky top-0 z-40 border-b border-white/10 bg-[var(--green-dark)]/95 text-white backdrop-blur">
       <div className="content-width flex h-18 items-center justify-between gap-5 py-3">
         <a className="flex items-center gap-2.5" href="#top" aria-label="AddisGo home"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[var(--gold)] text-lg font-black text-[var(--green-dark)]">A</span><span className="text-xl font-bold tracking-tight">AddisGo</span></a>
-        <nav className="hidden items-center gap-7 text-sm text-emerald-50 md:flex"><a className="transition hover:text-[var(--gold)]" href="#routes">{t.find}</a><a className="transition hover:text-[var(--gold)]" href="#how-it-works">{t.how}</a><a className="transition hover:text-[var(--gold)]" href="/ticket">{language === "EN" ? "My ticket" : "ቲኬቴ"}</a><a className="transition hover:text-[var(--gold)]" href="#support">{t.help}</a></nav>
-        <div className="flex items-center gap-2"><button aria-label="Switch language" className="rounded-lg border border-white/20 px-2.5 py-1.5 text-xs font-bold transition hover:bg-white/10" onClick={() => setLanguage(language === "EN" ? "አማ" : "EN")} type="button">{language === "EN" ? "አማ" : "EN"}</button><button className="rounded-lg bg-white px-3.5 py-2 text-sm font-bold text-[var(--green-dark)] transition hover:bg-emerald-50" onClick={() => { setAuthOpen(true); setAuthStatus(demoSignedIn ? "You are already signed in. You can continue booking." : ""); }} type="button">{demoSignedIn ? (language === "EN" ? "You are in" : "መለያ") : t.signIn}</button></div>
+        <nav className="hidden items-center gap-5 text-sm text-emerald-50 md:flex"><a className="transition hover:text-[var(--gold)]" href="#routes">{t.find}</a><a className="transition hover:text-[var(--gold)]" href="/bookings">{language === "EN" ? "My trips" : "ጉዞዎቼ"}</a><a className="transition hover:text-[var(--gold)]" href="/saved">{language === "EN" ? "Saved" : "የተቀመጡ"}</a><a className="transition hover:text-[var(--gold)]" href="/ticket">{language === "EN" ? "Find ticket" : "ቲኬት ፈልግ"}</a><a className="transition hover:text-[var(--gold)]" href="/support">{language === "EN" ? "Help" : "እርዳታ"}</a></nav>
+        <div className="flex items-center gap-2"><a aria-label={unreadNotifications ? `Notifications, ${unreadNotifications} unread` : "Notifications"} className="relative grid h-9 w-9 place-items-center rounded-lg border border-white/20 text-sm transition hover:bg-white/10" href="/notifications">🔔{unreadNotifications > 0 && <span className="absolute -right-1 -top-1 grid min-h-4 min-w-4 place-items-center rounded-full bg-[var(--orange)] px-1 text-[9px] font-black text-white">{unreadNotifications > 9 ? "9+" : unreadNotifications}</span>}</a><button aria-label="Switch language" className="rounded-lg border border-white/20 px-2.5 py-1.5 text-xs font-bold transition hover:bg-white/10" onClick={() => setLanguage(language === "EN" ? "አማ" : "EN")} type="button">{language === "EN" ? "አማ" : "EN"}</button>{demoSignedIn ? <a className="rounded-lg bg-white px-3.5 py-2 text-sm font-bold text-[var(--green-dark)] transition hover:bg-emerald-50" href="/profile">{language === "EN" ? "You are in" : "መለያ"}</a> : <button className="rounded-lg bg-white px-3.5 py-2 text-sm font-bold text-[var(--green-dark)] transition hover:bg-emerald-50" onClick={() => { setAuthOpen(true); setAuthStatus(""); setOtp(""); setOtpRequested(false); }} type="button">{t.signIn}</button>}</div>
       </div>
     </header>
 
-    <section id="top" className="hero-glow relative text-white">
-      <div className="content-width grid gap-10 py-15 lg:grid-cols-[1.14fr_.86fr] lg:py-20">
-        <div className="max-w-2xl"><div className="mb-5 inline-flex items-center gap-2 rounded-full bg-white/12 px-3 py-1.5 text-xs font-bold tracking-wide text-emerald-50"><span className="h-2 w-2 rounded-full bg-[var(--gold)]" />{t.heroTag}</div><h1 className="max-w-xl text-4xl font-bold leading-[1.06] tracking-tight sm:text-5xl">{t.heroTitle}</h1><p className="mt-5 max-w-lg text-base leading-7 text-emerald-50 sm:text-lg">{t.heroText}</p><div className="mt-7 flex flex-wrap gap-x-6 gap-y-3 text-sm text-emerald-50"><span>✓ {t.fares}</span><span>✓ {t.seats}</span><span>✓ {t.operators}</span></div></div>
-        <aside className="relative min-h-70 overflow-hidden rounded-[2rem] border border-white/15 bg-gradient-to-br from-[#1d8068] via-[#12634f] to-[#073c32] p-6 shadow-2xl"><div className="absolute -right-12 -top-12 h-44 w-44 rounded-full bg-[#f1bd3d]/20 blur-2xl"/><div className="relative flex items-start justify-between"><div><p className="text-xs font-bold tracking-[.18em] text-[#f1bd3d]">LIVE ADDISGO</p><p className="mt-2 text-2xl font-black leading-tight">Your next bus<br/>is on its way.</p></div><span className="rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold">Addis Ababa</span></div><div className="relative mt-6 rounded-2xl bg-[#f7efd6] p-3 shadow-xl"><svg viewBox="0 0 330 140" className="h-32 w-full" role="img" aria-label="AddisGo bus illustration"><path d="M0 111H330" stroke="#e9b83f" strokeWidth="5" strokeDasharray="14 10"/><path d="M25 92Q105 65 190 86T315 65" fill="none" stroke="#92d6bc" strokeWidth="4"/><g transform="translate(70 32)"><rect width="190" height="67" rx="15" fill="#f6e5b2"/><path d="M14 0h145q31 0 31 31v8H0V14Q0 0 14 0" fill="#0a4c3c"/><rect x="20" y="13" width="33" height="16" rx="3" fill="#a6ddd3"/><rect x="61" y="13" width="33" height="16" rx="3" fill="#a6ddd3"/><rect x="102" y="13" width="33" height="16" rx="3" fill="#a6ddd3"/><path d="M145 13h30v40h-30z" fill="#146451"/><text x="20" y="58" fontSize="17" fontWeight="800" fill="#146451">ADDISGO</text><circle cx="40" cy="70" r="13" fill="#102a24"/><circle cx="152" cy="70" r="13" fill="#102a24"/></g></svg></div><div className="relative mt-5 grid grid-cols-2 gap-3"><Stat value="17" label="buses nearby" /><Stat value="3 min" label="next departure" pulse /></div></aside>
+    <section id="top" className="hero-glow rider-hero relative text-white">
+      <div className="content-width new-hero-layout">
+        <div className="new-hero-copy">
+          <div className="hero-live-pill"><i />{language === "EN" ? "LIVE JOURNEYS ACROSS ETHIOPIA" : "በመላው ኢትዮጵያ የቀጥታ ጉዞዎች"}</div>
+          {language === "EN" ? (
+            <h1>Move through Addis. <span>Travel beyond.</span></h1>
+          ) : (
+            <h1>{t.heroTitle}</h1>
+          )}
+          <p>{language === "EN" ? "City buses and long-distance coaches in one simple, reliable travel experience." : t.heroText}</p>
+          <div className="hero-actions">
+            <a href="#routes">{language === "EN" ? "Find your journey" : "ጉዞዎን ያግኙ"} <span>→</span></a>
+            <a href="/bookings">{language === "EN" ? "View my trips" : "ጉዞዎቼን ይመልከቱ"}</a>
+          </div>
+        </div>
+        <aside className="hero-route-preview">
+          <div className="hero-preview-top">
+            <div><small>LIVE CITY SERVICE</small><strong>{language === "EN" ? "Next bus near you" : "በአቅራቢያዎ ያለው ቀጣይ አውቶቡስ"}</strong></div>
+            <span><i /> LIVE</span>
+          </div>
+          <div className="hero-preview-route">
+            <div><i /><span><small>FROM</small><strong>Megenagna</strong></span></div>
+            <em />
+            <div><i /><span><small>TO</small><strong>Mexico Square</strong></span></div>
+          </div>
+          <div className="hero-preview-bus">
+            <span aria-hidden="true">🚌</span>
+            <div><small>ROUTE 101 · SHEGER CITY BUS</small><strong>Arriving in <b>3 min</b></strong></div>
+            <a href="#routes" aria-label="View Route 101">→</a>
+          </div>
+          <div className="hero-preview-stats">
+            <span><small>DEPARTURES TODAY</small><strong>24</strong></span>
+            <span><small>FARE FROM</small><strong>ETB 12</strong></span>
+            <span><small>STATUS</small><strong>On time</strong></span>
+          </div>
+        </aside>
       </div>
     </section>
 
-    <section className="content-width relative z-10 -mt-8" aria-label="Trip search"><div className="soft-shadow rounded-3xl bg-white p-4 sm:p-6"><div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div className="flex rounded-xl bg-emerald-50 p-1"><button className={`rounded-lg px-4 py-2 text-sm font-bold transition ${service === "city" ? "bg-[var(--green)] text-white shadow-sm" : "text-[var(--green-dark)] hover:bg-white"}`} onClick={() => selectService("city")} type="button">{t.city}</button><button className={`rounded-lg px-4 py-2 text-sm font-bold transition ${service === "intercity" ? "bg-[var(--green)] text-white shadow-sm" : "text-[var(--green-dark)] hover:bg-white"}`} onClick={() => selectService("intercity")} type="button">{t.long}</button></div><span className="rounded-full bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800">{t.preview}</span></div><div className="grid gap-3 lg:grid-cols-[1fr_1fr_.82fr_auto]"><SearchField label={language === "EN" ? "From" : "መነሻ"} value={routeCopy.from} marker="from" /><SearchField label={language === "EN" ? "To" : "መድረሻ"} value={routeCopy.to} marker="to" /><SearchField label={language === "EN" ? "Travel date" : "የጉዞ ቀን"} value={routeCopy.date} marker="date" /><button className="rounded-xl bg-[var(--orange)] px-6 py-4 font-bold text-white shadow-lg shadow-orange-200 transition hover:-translate-y-0.5 hover:bg-[#d95f27]" onClick={() => setSearched(true)} type="button">{t.search}</button></div></div></section>
+    <section className="content-width relative z-10 -mt-8" aria-label="Trip search">
+      <div className="journey-search-card soft-shadow rounded-3xl border border-white/70 bg-white p-4 sm:p-6">
+        <div className="journey-search-top flex flex-wrap items-center justify-between gap-3">
+          <div className="journey-search-title"><small>{language === "EN" ? "PLAN YOUR TRIP" : "ጉዞዎን ያቅዱ"}</small><strong>{language === "EN" ? "Where would you like to go?" : "ወዴት መሄድ ይፈልጋሉ?"}</strong></div>
+          <span className={`rounded-full px-3 py-1.5 text-xs font-semibold ${scheduleState === "live" ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>
+            {scheduleState === "loading" ? "Checking live schedules…" : scheduleState === "live" ? "● Live operator schedules" : t.preview}
+          </span>
+        </div>
+        <div className="journey-search-body">
+          <div className="flex rounded-xl bg-emerald-50 p-1" role="tablist" aria-label="Bus service">
+            <button
+              aria-selected={service === "city"}
+              className={`search-service-tab rounded-lg transition ${service === "city" ? "active bg-[var(--green)] text-white shadow-sm" : "text-[var(--green-dark)] hover:bg-white"}`}
+              onClick={() => selectService("city")}
+              role="tab"
+              type="button"
+            >
+              <span aria-hidden="true">▰</span><i><strong>{t.city}</strong></i>
+            </button>
+            <button
+              aria-selected={service === "intercity"}
+              className={`search-service-tab rounded-lg transition ${service === "intercity" ? "active bg-[var(--green)] text-white shadow-sm" : "text-[var(--green-dark)] hover:bg-white"}`}
+              onClick={() => selectService("intercity")}
+              role="tab"
+              type="button"
+            >
+              <span aria-hidden="true">⌁</span><i><strong>{t.long}</strong></i>
+            </button>
+          </div>
+          <div className="journey-fields grid items-stretch gap-3 lg:grid-cols-[1fr_auto_1fr_.78fr_auto]">
+          <SearchSelect
+            error={routeError}
+            label={language === "EN" ? "From" : "መነሻ"}
+            marker="from"
+            onChange={setOrigin}
+            options={originOptions}
+            recentOptions={recentLocations}
+            value={origin}
+          />
+          <button
+            aria-label="Swap origin and destination"
+            className="grid min-h-13 place-items-center rounded-xl border border-[var(--line)] bg-white px-4 text-xl font-bold text-[var(--green)] transition hover:border-emerald-300 hover:bg-emerald-50"
+            onClick={swapRoute}
+            type="button"
+          >
+            ⇄
+          </button>
+          <SearchSelect
+            error={routeError}
+            label={language === "EN" ? "To" : "መድረሻ"}
+            marker="to"
+            onChange={setDestination}
+            options={destinationOptions}
+            recentOptions={recentLocations}
+            value={destination}
+          />
+          <DateField
+            error={dateError}
+            label={language === "EN" ? "Travel date" : "የጉዞ ቀን"}
+            minimum={minimumTravelDate}
+            onChange={setTravelDate}
+            value={travelDate}
+          />
+          <button
+            className="journey-search-submit rounded-xl px-6 py-4 font-bold text-white transition disabled:cursor-wait disabled:opacity-70"
+            disabled={searching || !travelDate || origin === destination}
+            onClick={searchRoutes}
+            type="button"
+          >
+            {searching
+              ? (language === "EN" ? "Searching…" : "በመፈለግ ላይ…")
+              : service === "city"
+                ? (language === "EN" ? "Search city buses" : "የከተማ አውቶቡስ ፈልግ")
+                : (language === "EN" ? "Search long-distance coaches" : "የረጅም ርቀት አውቶቡስ ፈልግ")}
+          </button>
+          </div>
+        </div>
+      </div>
+      <div className="popular-journeys">
+        <span>{language === "EN" ? "Popular now" : "አሁን ታዋቂ"}</span>
+        {quickJourneys.map(([from, to]) => (
+          <button key={`${from}-${to}`} onClick={() => usePopularJourney(from, to)} type="button">
+            {from.replace(" Bus Terminal", "").replace(" Bus Station", "")} <b>→</b> {to.replace(" Bus Terminal", "").replace(" Bus Station", "")}
+          </button>
+        ))}
+      </div>
+      {recentSearches.some((item) => item.service === service) && (
+        <div className="recent-searches">
+          <span>{language === "EN" ? "Recent" : "የቅርብ ጊዜ"}</span>
+          {recentSearches.filter((item) => item.service === service).slice(0, 3).map((item) => (
+            <button key={`${item.service}-${item.origin}-${item.destination}`} onClick={() => usePopularJourney(item.origin, item.destination)} type="button">
+              <i aria-hidden="true">↻</i> {item.origin.replace(" Bus Terminal", "").replace(" Bus Station", "")} → {item.destination.replace(" Bus Terminal", "").replace(" Bus Station", "")}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className={`service-departures service-departures-${service}`} id="routes">
+        <div className="service-departures-head">
+          <div><span><i />{scheduleState === "live" ? "LIVE" : "PREVIEW"}</span><strong>{searched ? `${origin} → ${destination}` : service === "city" ? (language === "EN" ? "Featured city departures" : "ተመራጭ የከተማ መነሻዎች") : (language === "EN" ? "Featured long-distance departures" : "ተመራጭ የረጅም ርቀት መነሻዎች")}</strong><small>{visibleTrips.length} {language === "EN" ? "departures" : "መነሻዎች"} · {language === "EN" ? "from" : "ከ"} ETB {formatFare(lowestVisibleFare)}</small></div>
+          <div className="result-controls" aria-label="Departure filters">
+            <label><span className="sr-only">Sort departures</span><select onChange={(event) => setResultSort(event.target.value as typeof resultSort)} value={resultSort}><option value="soonest">{language === "EN" ? "Departing soonest" : "በቅርቡ የሚነሳ"}</option><option value="fare">{language === "EN" ? "Lowest fare" : "ዝቅተኛ ዋጋ"}</option><option value="seats">{language === "EN" ? "Most seats" : "ብዙ መቀመጫዎች"}</option></select></label>
+            <label><span className="sr-only">Filter by departure time</span><select onChange={(event) => setTimeFilter(event.target.value as typeof timeFilter)} value={timeFilter}><option value="all">{language === "EN" ? "Any time" : "ማንኛውም ሰዓት"}</option><option value="morning">{language === "EN" ? "Morning" : "ጠዋት"}</option><option value="afternoon">{language === "EN" ? "Afternoon" : "ከሰዓት"}</option><option value="evening">{language === "EN" ? "Evening" : "ምሽት"}</option></select></label>
+            <label><span className="sr-only">Filter by seat availability</span><select onChange={(event) => setSeatFilter(event.target.value as typeof seatFilter)} value={seatFilter}><option value="all">{language === "EN" ? "All seats" : "ሁሉም መቀመጫዎች"}</option><option value="available">{language === "EN" ? "Seats available" : "ክፍት መቀመጫ"}</option><option value="plenty">{language === "EN" ? "10+ seats" : "10+ መቀመጫ"}</option></select></label>
+            {(timeFilter !== "all" || seatFilter !== "all") && <button className="clear-result-filters" onClick={() => { setTimeFilter("all"); setSeatFilter("all"); }} type="button">{language === "EN" ? "Clear" : "አጽዳ"}</button>}
+          </div>
+        </div>
+        {scheduleState === "loading" ? <RouteSkeletons /> : visibleTrips.length ? <div className="grid gap-3">
+          {displayedTrips.map((trip, index) => <TripCard featured={index === 0} isSaved={savedTripIds.includes(trip.id)} key={trip.id} onSave={() => toggleSavedTrip(trip)} trip={trip} selected={selectedTrip?.id === trip.id} onSelect={() => openJourneyDetails(trip)} />)}
+          {!searched && visibleTrips.length > 2 && <button className="show-more-trips" onClick={() => setResultsExpanded((expanded) => !expanded)} type="button">{resultsExpanded ? (language === "EN" ? "Show fewer departures" : "ጥቂት መነሻዎችን አሳይ") : (language === "EN" ? `See ${visibleTrips.length - 2} more departures` : `ተጨማሪ ${visibleTrips.length - 2} መነሻዎችን ይመልከቱ`)}<span aria-hidden="true">{resultsExpanded ? "↑" : "↓"}</span></button>}
+        </div> : <div className="service-departures-empty"><span>▰</span><strong>{language === "EN" ? "No departures match these filters" : "ከማጣሪያዎቹ ጋር የሚመሳሰል መነሻ የለም"}</strong><p>{language === "EN" ? "Try another departure time, seat availability or route." : "ሌላ የመነሻ ሰዓት፣ መቀመጫ ወይም መስመር ይሞክሩ።"}</p>{(timeFilter !== "all" || seatFilter !== "all") && <button className="empty-clear-filters" onClick={() => { setTimeFilter("all"); setSeatFilter("all"); }} type="button">{language === "EN" ? "Clear filters" : "ማጣሪያዎችን አጽዳ"}</button>}</div>}
+      </div>
+    </section>
 
-    <section id="routes" className="content-width py-15"><div className="mb-7 flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs font-bold tracking-[.16em] text-[var(--orange)]">{searched ? t.found : t.featured}</p><h2 className="mt-2 text-3xl font-bold tracking-tight text-[var(--ink)]">{service === "city" ? t.cityHeading : t.longHeading}</h2><p className="mt-2 text-sm text-[var(--muted)]">{routeCopy.from} to {routeCopy.to} · {routeCopy.date}</p></div><button className="text-sm font-bold text-[var(--green)] underline decoration-2 underline-offset-4" onClick={() => setSearched(true)} type="button">{t.refresh}</button></div><div className="grid gap-4">{activeTrips.map((trip) => <TripCard key={trip.id} trip={trip} selected={selectedTrip?.id === trip.id} onSelect={() => { setSelectedTrip(trip); }} />)}</div></section>
+    <section className="content-width home-info-section" id="how-it-works">
+      <div className="home-info-card">
+        <div className="home-info-tabs" role="tablist" aria-label="Travel information">
+          <button aria-selected={homeInfoTab === "alerts"} className={homeInfoTab === "alerts" ? "active" : ""} onClick={() => setHomeInfoTab("alerts")} role="tab" type="button">
+            <span aria-hidden="true">◉</span> {language === "EN" ? "Live travel updates" : "የቀጥታ ጉዞ መረጃ"}
+          </button>
+          <button aria-selected={homeInfoTab === "guide"} className={homeInfoTab === "guide" ? "active" : ""} onClick={() => setHomeInfoTab("guide")} role="tab" type="button">
+            <span aria-hidden="true">✓</span> {language === "EN" ? "How AddisGo works" : "AddisGo እንዴት ይሰራል"}
+          </button>
+        </div>
+        {homeInfoTab === "alerts" ? (
+          <div className="home-info-panel" role="tabpanel">
+            <div className="home-info-heading">
+              <div><small>LIVE NETWORK</small><h2>{language === "EN" ? "Know before you go" : "ከመጓዝዎ በፊት ይወቁ"}</h2></div>
+              <a href="/status">{language === "EN" ? "All service updates" : "ሁሉም የአገልግሎት መረጃ"} <span>→</span></a>
+            </div>
+            <div className="compact-alerts">
+              <CompactInfo icon="101" title={language === "EN" ? "City Route 101" : "የከተማ መስመር 101"} text={language === "EN" ? "Normal service · next bus in 3 min" : "መደበኛ አገልግሎት · ቀጣይ አውቶቡስ በ3 ደቂቃ"} />
+              <CompactInfo icon="30" title={language === "EN" ? "Long-distance boarding" : "የረጅም ርቀት መሳፈሪያ"} text={language === "EN" ? "Arrive 30 minutes before departure" : "ከመነሳቱ 30 ደቂቃ በፊት ይድረሱ"} />
+              <CompactInfo icon="♿" title={language === "EN" ? "Accessible assistance" : "የተደራሽነት እርዳታ"} text={language === "EN" ? "Support available at Megenagna" : "በመገናኛ እርዳታ ይገኛል"} />
+            </div>
+          </div>
+        ) : (
+          <div className="home-info-panel" role="tabpanel">
+            <div className="home-info-heading"><div><small>EASY BOOKING</small><h2>{t.uncertainty}</h2></div><a href="#routes">{language === "EN" ? "Start searching" : "ፍለጋ ይጀምሩ"} <span>→</span></a></div>
+            <div className="compact-steps">
+              <CompactInfo icon="01" title={language === "EN" ? "Find your route" : "መስመርዎን ያግኙ"} text={language === "EN" ? "Compare times, stops and ETB fares." : "ሰዓት፣ ማቆሚያ እና ዋጋ ያነጻጽሩ።"} />
+              <CompactInfo icon="02" title={language === "EN" ? "Choose your seat" : "መቀመጫ ይምረጡ"} text={language === "EN" ? "Select seats for every passenger." : "ለእያንዳንዱ ተሳፋሪ መቀመጫ ይምረጡ።"} />
+              <CompactInfo icon="03" title={language === "EN" ? "Keep your ticket" : "ቲኬትዎን ያስቀምጡ"} text={language === "EN" ? "Your QR ticket stays in My Trips." : "የQR ቲኬትዎ በጉዞዎቼ ውስጥ ይቀመጣል።"} />
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+    <footer className="rider-footer" id="support">
+      <div className="content-width footer-support-strip">
+        <div><span aria-hidden="true">?</span><p><strong>{language === "EN" ? "Need help with your journey?" : "ለጉዞዎ እርዳታ ይፈልጋሉ?"}</strong><small>{language === "EN" ? "Find booking, boarding and accessibility support." : "የቦታ ማስያዝ፣ የመሳፈሪያ እና የተደራሽነት እርዳታ ያግኙ።"}</small></p></div>
+        <a href="/support">{language === "EN" ? "Open help centre" : "የእርዳታ ማዕከል"} <b>→</b></a>
+      </div>
+      <div className="content-width footer-main">
+        <div className="footer-brand">
+          <a href="#top" aria-label="AddisGo home"><span>A</span><strong>AddisGo</strong></a>
+          <p>{language === "EN" ? "One trusted place for city buses and long-distance journeys across Ethiopia." : "ለከተማ አውቶቡሶች እና ለኢትዮጵያ የረጅም ርቀት ጉዞዎች አንድ የታመነ ቦታ።"}</p>
+          <div className="footer-trust"><span>✓ ETB fares</span><span>✓ Digital tickets</span><span>✓ Local support</span></div>
+        </div>
+        <FooterLinks title={language === "EN" ? "Travel" : "ጉዞ"} links={[
+          [language === "EN" ? "Find a bus" : "አውቶቡስ ይፈልጉ", "#routes"],
+          [language === "EN" ? "My trips" : "ጉዞዎቼ", "/bookings"],
+          [language === "EN" ? "Find ticket" : "ቲኬት ፈልግ", "/ticket"],
+          [language === "EN" ? "Saved routes" : "የተቀመጡ መስመሮች", "/saved"],
+        ]} />
+        <FooterLinks title={language === "EN" ? "Travel information" : "የጉዞ መረጃ"} links={[
+          [language === "EN" ? "Service status" : "የአገልግሎት ሁኔታ", "/status"],
+          [language === "EN" ? "Notifications" : "ማሳወቂያዎች", "/notifications"],
+          [language === "EN" ? "Accessibility support" : "የተደራሽነት ድጋፍ", "/support"],
+          [language === "EN" ? "Help centre" : "የእርዳታ ማዕከል", "/support"],
+        ]} />
+        <FooterLinks title={language === "EN" ? "Partners" : "አጋሮች"} links={[
+          [language === "EN" ? "Operator portal" : "የኦፕሬተር መግቢያ", "/operator"],
+          [language === "EN" ? "Profile and settings" : "መለያ እና ቅንብሮች", "/profile"],
+        ]} />
+      </div>
+      <div className="content-width footer-bottom">
+        <span>© 2026 AddisGo · Addis Ababa, Ethiopia</span>
+        <span>{language === "EN" ? "English · አማርኛ" : "አማርኛ · English"}</span>
+      </div>
+    </footer>
 
-    <section className="content-width pb-15"><div className="rounded-3xl border border-amber-100 bg-amber-50 p-6"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold tracking-[.16em] text-[var(--orange)]">{language === "EN" ? "TRAVEL ALERTS · SAMPLE" : "የጉዞ ማሳወቂያዎች · ሙከራ"}</p><h2 className="mt-2 text-2xl font-bold">{language === "EN" ? "Know before you go" : "ከመጓዝዎ በፊት ይወቁ"}</h2></div><span className="rounded-full bg-white px-3 py-1.5 text-xs font-bold text-emerald-800">{language === "EN" ? "Updated 08:00" : "08:00 ተዘምኗል"}</span></div><div className="mt-5 grid gap-3 md:grid-cols-3"><Alert title={language === "EN" ? "City Route 101" : "የከተማ መስመር 101"} text={language === "EN" ? "Normal service · next bus in 3 min" : "መደበኛ አገልግሎት · ቀጣይ አውቶቡስ በ3 ደቂቃ"} tone="green"/><Alert title={language === "EN" ? "Addis → Bahir Dar" : "አዲስ አበባ → ባህር ዳር"} text={language === "EN" ? "Arrive 30 min early for boarding" : "ለመሳፈር 30 ደቂቃ ቀድመው ይድረሱ"} tone="orange"/><Alert title={language === "EN" ? "Ticket reminder" : "የቲኬት ማሳሰቢያ"} text={language === "EN" ? "Keep your booking code ready" : "የማስያዣ ኮድዎን ያዘጋጁ"} tone="blue"/></div></div></section>
+    <nav className="mobile-rider-nav" aria-label="Mobile navigation">
+      <a href="#top"><span aria-hidden="true">⌂</span>{language === "EN" ? "Home" : "መነሻ"}</a>
+      <a href="/bookings"><span aria-hidden="true">▣</span>{language === "EN" ? "My trips" : "ጉዞዎቼ"}</a>
+      <a href="/ticket"><span aria-hidden="true">⌖</span>{language === "EN" ? "Ticket" : "ቲኬት"}</a>
+      <a href="/support"><span aria-hidden="true">◉</span>{language === "EN" ? "Support" : "እርዳታ"}</a>
+      <a href="/profile"><span aria-hidden="true">○</span>{language === "EN" ? "Profile" : "መለያ"}</a>
+    </nav>
 
-    <section id="how-it-works" className="border-y border-[var(--line)] bg-[#eef4ed] py-15"><div className="content-width"><div className="max-w-xl"><p className="text-xs font-bold tracking-[.16em] text-[var(--orange)]">{t.simple}</p><h2 className="mt-2 text-3xl font-bold tracking-tight">{t.uncertainty}</h2></div><div className="mt-9 grid gap-4 md:grid-cols-3"><Step number="01" title={language === "EN" ? "Find your route" : "መስመርዎን ያግኙ"} text={language === "EN" ? "Compare departure times, operators, stops and ETB fares." : "የመነሻ ሰዓት፣ ኦፕሬተሮች፣ ማቆሚያዎች እና ዋጋዎችን ያነጻጽሩ።"} /><Step number="02" title={language === "EN" ? "Choose your seat" : "መቀመጫ ይምረጡ"} text={language === "EN" ? "See availability before you travel." : "ከመጓዝዎ በፊት የሚገኙ መቀመጫዎችን ይመልከቱ።"} /><Step number="03" title={language === "EN" ? "Keep your ticket" : "ቲኬትዎን ያስቀምጡ"} text={language === "EN" ? "Your confirmation stays together in your account." : "ማረጋገጫዎ በመለያዎ ውስጥ ይቀመጣል።"} /></div></div></section>
-    <section id="support" className="content-width py-14"><div className="flex flex-col items-start justify-between gap-6 rounded-3xl bg-[var(--green-dark)] p-7 text-white sm:flex-row sm:items-center sm:p-9"><div><h2 className="text-2xl font-bold">Built for every kind of journey.</h2><p className="mt-2 max-w-xl text-sm leading-6 text-emerald-100">AddisGo gives riders, bus operators and terminals a shared view of travel.</p></div><a className="rounded-xl bg-[var(--gold)] px-5 py-3 text-sm font-bold text-[var(--green-dark)] transition hover:bg-amber-300" href="/operator">I&apos;m a bus operator</a></div></section>
-
-    {selectedTrip && <section className="fixed inset-x-0 bottom-0 z-30 border-t border-emerald-900/10 bg-white/96 shadow-[0_-12px_32px_rgba(17,62,49,.16)] backdrop-blur"><div className="content-width grid gap-4 py-4 md:grid-cols-[1fr_auto_auto] md:items-center"><div><div className="text-xs font-bold tracking-wide text-[var(--orange)]">{service === "city" ? "JOURNEY SELECTED" : "SEAT SELECTION"}</div><div className="mt-1 font-bold">{selectedTrip.label} · {selectedTrip.departure} · ETB {formatFare(selectedTrip.fare)}</div></div><div className="flex flex-wrap gap-2" aria-label="Select a seat">{seats.map((seat) => <button aria-label={`Seat ${seat}`} className={`h-8 w-9 rounded-md text-xs font-bold transition ${unavailableSeats.has(seat) ? "cursor-not-allowed bg-slate-100 text-slate-300" : selectedSeat === seat ? "bg-[var(--orange)] text-white" : "border border-[var(--line)] bg-white text-[var(--green-dark)] hover:border-[var(--green)]"}`} disabled={unavailableSeats.has(seat)} key={seat} onClick={() => { setSelectedSeat(seat); }} type="button">{seat}</button>)}</div><div className="flex items-center gap-3"><button className="text-sm font-bold text-[var(--muted)] underline" onClick={() => setSelectedTrip(null)} type="button">Cancel</button><button className="rounded-xl bg-[var(--green)] px-5 py-3 text-sm font-bold text-white transition hover:bg-[var(--green-dark)] disabled:opacity-60" disabled={isBooking} onClick={confirmBooking} type="button">{isBooking ? "Confirming…" : "Continue to payment"}</button></div></div></section>}
+    {journeyDetails && (
+      <JourneyDetails
+        onChooseSeats={() => {
+          chooseTrip(journeyDetails);
+          setJourneyDetails(null);
+        }}
+        onClose={() => setJourneyDetails(null)}
+        trip={journeyDetails}
+      />
+    )}
+    {selectedTrip && (
+      <BookingPanel
+        date={travelDate}
+        isBooking={isBooking}
+        onCancel={() => { void releaseSeatHolds(); setSelectedTrip(null); setSelectedSeats([]); setContinueAfterSignIn(false); }}
+        onContinue={confirmBooking}
+        onPassengerChange={updatePassengerCount}
+        onSeatToggle={toggleSeat}
+        passengers={passengers}
+        seatPreference={seatPreference}
+        selectedSeats={selectedSeats}
+        total={selectedTotal}
+        trip={selectedTrip}
+      />
+    )}
     {confirmation && <ConfirmationCard confirmation={confirmation} onClose={() => setConfirmation(null)} />}
     {notice && !confirmation && <div className="fixed bottom-24 left-1/2 z-40 w-[min(420px,calc(100%-32px))] -translate-x-1/2 rounded-xl bg-[#102a24] px-4 py-3 text-center text-sm font-medium text-white shadow-xl" role="status">{notice}</div>}
-    {paymentOpen && selectedTrip && <div className="fixed inset-0 z-50 grid place-items-center bg-emerald-950/55 p-4" role="dialog" aria-modal="true" aria-label="Telebirr payment simulation"><div className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl"><div className="bg-[#107a48] p-6 text-white"><div className="flex items-center justify-between"><div className="text-xl font-black">telebirr <span className="text-sm font-semibold opacity-80">SIMULATION</span></div><button className="text-xl" onClick={() => setPaymentOpen(false)} type="button" aria-label="Close">×</button></div><p className="mt-6 text-sm text-emerald-100">AddisGo ticket payment</p><p className="mt-1 text-3xl font-black">ETB {formatFare(selectedTrip.fare)}</p></div><div className="p-6">{paymentState === "success" ? <><div className="grid h-14 w-14 place-items-center rounded-full bg-emerald-100 text-2xl text-emerald-700">✓</div><h2 className="mt-4 text-2xl font-bold">Payment simulated</h2><p className="mt-2 text-sm leading-6 text-[var(--muted)]">Your demonstration ticket has been issued for {selectedTrip.label}, seat {selectedSeat}.</p><div className="mt-5 rounded-2xl border border-[var(--line)] bg-[var(--cream)] p-4"><div className="flex items-center justify-between"><div><p className="text-xs font-bold text-[var(--orange)]">DEMO E-TICKET</p><p className="mt-1 font-bold">{selectedTrip.origin} → {selectedTrip.destination}</p><p className="text-sm text-[var(--muted)]">{selectedTrip.departure} · Seat {selectedSeat}</p></div><div className="grid h-16 w-16 grid-cols-5 gap-0.5 bg-white p-1">{Array.from({ length: 25 }, (_, index) => <span key={index} className={(index * 7 + selectedSeat.length) % 3 ? "bg-[var(--green-dark)]" : "bg-white"} />)}</div></div></div><button className="mt-5 w-full rounded-xl bg-[var(--green)] py-3 font-bold text-white" onClick={() => { setPaymentOpen(false); setSelectedTrip(null); }} type="button">Done</button></> : <><p className="text-xs font-bold tracking-[.16em] text-[var(--orange)]">SAFE DEMONSTRATION</p><h2 className="mt-2 text-2xl font-bold">Confirm simulated payment</h2><p className="mt-2 text-sm leading-6 text-[var(--muted)]">No real payment account, phone number, or money is used. This is for testing the AddisGo journey only.</p><div className="mt-5 rounded-2xl bg-emerald-50 p-4 text-sm"><div className="flex justify-between"><span>Journey</span><strong>{selectedTrip.label}</strong></div><div className="mt-2 flex justify-between"><span>Seat</span><strong>{selectedSeat}</strong></div><div className="mt-2 flex justify-between"><span>Total</span><strong>ETB {formatFare(selectedTrip.fare)}</strong></div></div><button className="mt-5 w-full rounded-xl bg-[#107a48] py-3 font-bold text-white disabled:opacity-60" disabled={paymentState === "processing"} onClick={completeSimulation} type="button">{paymentState === "processing" ? "Processing simulation…" : "Simulate Telebirr payment"}</button><button className="mt-3 w-full text-sm font-bold text-[var(--muted)]" onClick={() => setPaymentOpen(false)} type="button">Cancel</button></>}</div></div></div>}
-    {authOpen && <div className="fixed inset-0 z-50 grid place-items-center bg-emerald-950/55 p-4" role="dialog" aria-modal="true" aria-label="Phone sign in"><div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl"><div className="flex items-start justify-between gap-4"><div><p className="text-xs font-bold tracking-[.16em] text-[var(--orange)]">ADDISGO ACCOUNT</p><h2 className="mt-2 text-2xl font-bold text-[var(--ink)]">{language === "EN" ? "Sign in with your phone" : "በስልክ ቁጥርዎ ይግቡ"}</h2></div><button className="text-lg text-slate-500" onClick={() => setAuthOpen(false)} type="button" aria-label="Close">×</button></div><p className="mt-3 text-sm leading-6 text-[var(--muted)]">{language === "EN" ? "We will send a one-time code. No password is needed." : "አንድ ጊዜ የሚጠቅም ኮድ እንልካለን። የይለፍ ቃል አያስፈልግም።"}</p><label className="mt-5 block text-sm font-bold text-[var(--ink)]">{language === "EN" ? "Mobile number" : "የሞባይል ቁጥር"}<input value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="+2519XXXXXXXX" className="mt-2 w-full rounded-xl border border-[var(--line)] bg-[var(--cream)] px-4 py-3 outline-none focus:border-[var(--green)]" /></label><button className="mt-4 w-full rounded-xl bg-[var(--green)] px-5 py-3 font-bold text-white hover:bg-[var(--green-dark)]" onClick={requestOtp} type="button">{language === "EN" ? "Send secure code" : "የደህንነት ኮድ ላክ"}</button>{authStatus && <p className="mt-3 rounded-xl bg-emerald-50 p-3 text-sm text-[var(--green-dark)]" role="status">{authStatus}</p>}<div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900"><strong>{language === "EN" ? "Payments:" : "ክፍያ:"}</strong> {language === "EN" ? "Telebirr checkout will appear here after merchant API credentials are connected." : "የቴሌብር ክፍያ የንግድ API መረጃ ከተገናኘ በኋላ እዚህ ይታያል።"}</div></div></div>}
+    {paymentOpen && selectedTrip && (
+      <PaymentModal
+        holdExpiresAt={Object.values(seatHolds)[0]?.expiresAt}
+        onClose={() => { void releaseSeatHolds(); setPaymentOpen(false); setPaymentState("ready"); }}
+        onComplete={completePayment}
+        onDone={() => {
+          setPaymentOpen(false);
+          setSelectedTrip(null);
+          setSelectedSeats([]);
+          setPaymentState("ready");
+        }}
+        passengers={passengers}
+        selectedSeats={selectedSeats}
+        state={paymentState}
+        total={selectedTotal}
+        trip={selectedTrip}
+      />
+    )}
+    {authOpen && <div className="fixed inset-0 z-50 grid place-items-center bg-emerald-950/55 p-4" role="dialog" aria-modal="true" aria-label="Phone sign in">
+      <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
+        <div className="flex items-start justify-between gap-4">
+          <div><p className="text-xs font-bold tracking-[.16em] text-[var(--orange)]">ADDISGO ACCOUNT</p><h2 className="mt-2 text-2xl font-bold text-[var(--ink)]">{language === "EN" ? "Sign in with your phone" : "በስልክ ቁጥርዎ ይግቡ"}</h2></div>
+          <button className="text-lg text-slate-500" onClick={() => setAuthOpen(false)} type="button" aria-label="Close">×</button>
+        </div>
+        <p className="mt-3 text-sm leading-6 text-[var(--muted)]">{language === "EN" ? "Use your phone number to securely access bookings, tickets, and payment." : "በስልክ ቁጥርዎ በደህንነት ይግቡ።"}</p>
+        <label className="mt-5 block text-sm font-bold text-[var(--ink)]">{language === "EN" ? "Mobile number" : "የሞባይል ቁጥር"}
+          <input value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="+2519XXXXXXXX" className="mt-2 w-full rounded-xl border border-[var(--line)] bg-[var(--cream)] px-4 py-3 outline-none focus:border-[var(--green)]" />
+        </label>
+        {otpRequested && <label className="mt-4 block text-sm font-bold text-[var(--ink)]">{language === "EN" ? "Verification code" : "የማረጋገጫ ኮድ"}
+          <input inputMode="numeric" autoComplete="one-time-code" value={otp} onChange={(event) => setOtp(event.target.value.replace(/\s/g, ""))} placeholder="Enter code" className="mt-2 w-full rounded-xl border border-[var(--line)] bg-[var(--cream)] px-4 py-3 tracking-[.25em] outline-none focus:border-[var(--green)]" />
+        </label>}
+        <button className="mt-4 w-full rounded-xl bg-[var(--green)] px-5 py-3 font-bold text-white hover:bg-[var(--green-dark)]" onClick={otpRequested ? verifyOtp : requestOtp} type="button">{otpRequested ? (language === "EN" ? "Verify and sign in" : "አረጋግጥ እና ግባ") : (language === "EN" ? "Send secure code" : "የደህንነት ኮድ ላክ")}</button>
+        {otpRequested && <button className="mt-3 w-full text-sm font-bold text-[var(--green)] underline" onClick={requestOtp} type="button">{language === "EN" ? "Send a new code" : "አዲስ ኮድ ላክ"}</button>}
+        {authStatus && <p className="mt-3 rounded-xl bg-emerald-50 p-3 text-sm text-[var(--green-dark)]" role="status">{authStatus}</p>}
+        <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900"><strong>{language === "EN" ? "Payments:" : "ክፍያ:"}</strong> {language === "EN" ? "Telebirr checkout will appear here after merchant API credentials are connected." : "የቴሌብር ክፍያ የንግድ API መረጃ ከተገናኘ በኋላ እዚህ ይታያል።"}</div>
+      </div>
+    </div>}
   </main>;
 }
 
-function SearchField({ label, value, marker }: { label: string; value: string; marker: "from" | "to" | "date" }) {
-  const symbol = marker === "from" ? "●" : marker === "to" ? "◆" : "▣";
-  return <label className="flex min-w-0 items-center gap-3 rounded-xl border border-[var(--line)] bg-[var(--cream)] px-4 py-3 transition focus-within:border-[var(--green)] focus-within:ring-2 focus-within:ring-emerald-100"><span className={`text-sm ${marker === "from" ? "text-[var(--green)]" : marker === "to" ? "text-[var(--orange)]" : "text-[var(--gold)]"}`}>{symbol}</span><span className="min-w-0"><span className="block text-xs font-semibold text-[var(--muted)]">{label}</span><input aria-label={label} className="mt-0.5 w-full truncate bg-transparent text-sm font-bold text-[var(--ink)] outline-none" defaultValue={value} /></span></label>;
+function JourneyDetails({ onChooseSeats, onClose, trip }: { onChooseSeats: () => void; onClose: () => void; trip: Trip }) {
+  const intercity = trip.service === "intercity";
+
+  return (
+    <div className="journey-details-overlay fixed inset-0 z-40 flex items-end bg-emerald-950/50 p-0 backdrop-blur-sm sm:items-center sm:p-5" role="dialog" aria-modal="true" aria-label="Journey details">
+      <section className="journey-details-dialog adaptive-card mx-auto w-full max-w-5xl rounded-t-[24px] bg-[#f4f7f3] shadow-2xl sm:rounded-[24px]">
+        <div className="relative overflow-hidden bg-gradient-to-br from-[#063d31] via-[#087057] to-[#0a8964] px-5 pb-5 pt-5 text-white sm:px-7 sm:pt-6">
+          <div className="absolute -right-20 -top-28 h-72 w-72 rounded-full border-[44px] border-white/5" />
+          <div className="relative flex items-start justify-between gap-4">
+            <div>
+              <div className="flex flex-wrap items-center gap-2"><span className="rounded-full bg-[#f7c844] px-3 py-1 text-xs font-black text-[#17352d]">ON TIME</span><span className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold">{trip.tag}</span></div>
+              <p className="mt-5 text-xs font-black tracking-[0.18em] text-emerald-100/80">{trip.operator.toUpperCase()}</p>
+              <h2 className="mt-2 text-xl font-black sm:text-2xl">{trip.origin} <span className="text-[#f7c844]">→</span> {trip.destination}</h2>
+              <p className="mt-2 text-sm text-emerald-50/80">{trip.label} · {trip.coach}</p>
+            </div>
+            <button aria-label="Close journey details" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/10 text-xl hover:bg-white/20" onClick={onClose} type="button">×</button>
+          </div>
+
+          <div className="relative mt-5 rounded-[18px] border border-white/15 bg-white/10 p-3.5 backdrop-blur-sm sm:p-4">
+          <div className="grid grid-cols-[auto_1fr_auto] items-center gap-4 sm:gap-7">
+            <div><p className="text-2xl font-black">{trip.departure}</p><p className="mt-1 text-xs text-emerald-100/70">Departure</p></div>
+            <div className="text-center"><p className="text-xs font-bold text-emerald-100/70">{trip.duration} · Direct</p><div className="relative mt-3 border-t-2 border-dashed border-white/35"><span className="absolute left-1/2 top-1/2 grid h-10 w-10 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-white/15 text-lg">🚌</span></div></div>
+            <div className="text-right"><p className="text-2xl font-black">{trip.arrival}</p><p className="mt-1 text-xs text-emerald-100/70">Arrival</p></div>
+          </div>
+          <div className="mt-5 grid grid-cols-3 border-t border-white/15 pt-4 text-center"><div><p className="text-[10px] font-black tracking-wide text-emerald-100/65">SERVICE</p><p className="mt-1 text-sm font-black">{trip.label}</p></div><div className="border-x border-white/15"><p className="text-[10px] font-black tracking-wide text-emerald-100/65">BOARDING</p><p className="mt-1 text-sm font-black">Ready</p></div><div><p className="text-[10px] font-black tracking-wide text-emerald-100/65">FARE</p><p className="mt-1 text-sm font-black text-[#f7c844]">ETB {formatFare(trip.fare)}</p></div></div>
+          </div>
+        </div>
+
+        <div className="journey-next-step sm:hidden">
+          <div><span>READY TO CONTINUE</span><strong>Choose your seat</strong></div>
+          <button onClick={onChooseSeats} type="button">Next <span aria-hidden="true">→</span></button>
+        </div>
+
+        <div className="grid gap-4 p-4 sm:p-5 lg:grid-cols-[1.25fr_.75fr]">
+          <div className="space-y-4">
+            <article className="adaptive-card rounded-[18px] border border-emerald-950/10 bg-white p-4 shadow-sm sm:p-5">
+              <div className="flex items-center justify-between"><div><p className="text-xs font-black tracking-[0.14em] text-[#df6b35]">JOURNEY TIMELINE</p><h3 className="mt-1 text-xl font-black">Stops and boarding</h3></div><span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-black text-emerald-800">Live status</span></div>
+              <div className="relative mt-4 ml-2 space-y-5 rounded-2xl bg-[#f7faf7] p-3 before:absolute before:bottom-6 before:left-[19px] before:top-6 before:border-l-2 before:border-dashed before:border-emerald-300">
+                <TimelineStop active label={trip.origin} note={intercity ? "Main terminal · Gate information shown 30 min before departure" : "Board at the marked AddisGo stop"} time={trip.departure} />
+                <TimelineStop label={intercity ? "Comfort stop" : "Mid-route stops"} note={intercity ? "One scheduled rest stop" : "Vehicle stops on request along the route"} time={intercity ? "Midway" : "Local"} />
+                <TimelineStop label={trip.destination} note="Expected arrival · traffic conditions may affect this time" time={trip.arrival} />
+              </div>
+            </article>
+
+            <article className="adaptive-card rounded-[18px] border border-emerald-950/10 bg-white p-4 shadow-sm sm:p-5">
+              <p className="text-xs font-black tracking-[0.14em] text-[#df6b35]">TRAVEL COMFORT</p>
+              <h3 className="mt-1 text-xl font-black">What is included</h3>
+              <div className="adaptive-card-grid mt-4">
+                <Amenity icon="♿" label="Accessible support" />
+                <Amenity icon="▣" label="Digital ticket" />
+                <Amenity icon="◷" label="Live updates" />
+                <Amenity icon={intercity ? "⌁" : "●"} label={intercity ? "Luggage space" : "Frequent stops"} />
+              </div>
+            </article>
+          </div>
+
+          <aside className="adaptive-card h-fit overflow-hidden rounded-[20px] bg-white shadow-[0_14px_40px_rgba(8,63,51,0.1)] sm:sticky sm:top-5">
+            <div className="border-b border-emerald-950/10 bg-gradient-to-r from-emerald-50 to-[#fff8df] p-4 sm:p-5">
+            <p className="text-xs font-black tracking-[0.14em] text-slate-400">FARE SUMMARY</p>
+            <div className="mt-4 flex items-end justify-between"><span className="text-sm text-slate-500">One passenger</span><strong className="text-3xl text-[#0b674f]">ETB {formatFare(trip.fare)}</strong></div>
+            </div>
+            <div className="p-4 sm:p-5">
+            <div className="mt-5 space-y-3 border-y border-slate-100 py-5 text-sm">
+              <JourneyFact label="Seats available" value={`${trip.seats} seats`} />
+              <JourneyFact label="Service" value={intercity ? "Long distance" : "City bus"} />
+              <JourneyFact label="Changes" value="Direct route" />
+              <JourneyFact label="Booking" value="Instant confirmation" />
+            </div>
+            <button className="mt-5 w-full rounded-xl bg-[#0b674f] py-3.5 font-black text-white shadow-lg shadow-emerald-900/15 transition hover:-translate-y-0.5 hover:bg-[#074d3c]" onClick={onChooseSeats} type="button">Choose seats</button>
+            <button className="mt-2 w-full py-2 text-sm font-bold text-slate-500 hover:text-slate-700" onClick={onClose} type="button">Back to results</button>
+            <p className="mt-3 text-center text-[11px] leading-4 text-slate-400">No payment is taken until you review and confirm your seats.</p>
+            </div>
+          </aside>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function TimelineStop({ active = false, label, note, time }: { active?: boolean; label: string; note: string; time: string }) {
+  return <div className="relative grid grid-cols-[18px_1fr_auto] gap-3"><span className={`relative z-10 mt-1 h-4 w-4 rounded-full border-4 border-white shadow ${active ? "bg-[#0b674f] ring-4 ring-emerald-100" : "bg-[#f7c844]"}`} /><div><p className="font-black">{label}</p><p className="mt-1 text-xs leading-5 text-slate-500">{note}</p></div><strong className="text-sm text-[#0b674f]">{time}</strong></div>;
+}
+
+function Amenity({ icon, label }: { icon: string; label: string }) {
+  return <div className="rounded-xl bg-[#f4f8f4] p-3"><span className="text-lg text-[#0b674f]">{icon}</span><p className="mt-2 text-xs font-black leading-4 text-slate-700">{label}</p></div>;
+}
+
+function JourneyFact({ label, value }: { label: string; value: string }) {
+  return <div className="flex items-center justify-between gap-4"><span className="text-slate-500">{label}</span><strong className="text-right">{value}</strong></div>;
+}
+
+function BookingPanel({
+  date,
+  isBooking,
+  onCancel,
+  onContinue,
+  onPassengerChange,
+  onSeatToggle,
+  passengers,
+  seatPreference,
+  selectedSeats,
+  total,
+  trip,
+}: {
+  date: string;
+  isBooking: boolean;
+  onCancel: () => void;
+  onContinue: () => void;
+  onPassengerChange: (value: number) => void;
+  onSeatToggle: (seat: string) => void;
+  passengers: number;
+  seatPreference: "Any" | "Window" | "Aisle";
+  selectedSeats: string[];
+  total: number;
+  trip: Trip;
+}) {
+  const seatsRemaining = passengers - selectedSeats.length;
+  const rows = [seats.slice(0, 4), seats.slice(4, 8)];
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-end bg-emerald-950/45 p-0 backdrop-blur-[2px] sm:p-4" role="dialog" aria-modal="true" aria-label="Choose passengers and seats">
+      <section className="adaptive-card mx-auto max-h-[92vh] w-full max-w-5xl overflow-y-auto rounded-t-[1.5rem] bg-white shadow-2xl sm:rounded-[1.5rem]">
+        <div className="flex items-start justify-between border-b border-[var(--line)] px-4 py-4 sm:px-5">
+          <div>
+            <p className="text-xs font-black tracking-[.16em] text-[var(--orange)]">CHOOSE YOUR SEATS</p>
+            <h2 className="mt-1 text-xl font-black text-[var(--ink)] sm:text-2xl">{trip.origin} <span className="text-[var(--green)]">→</span> {trip.destination}</h2>
+            <p className="mt-1 text-sm text-[var(--muted)]">{trip.operator} · {trip.departure} · {trip.duration}</p>
+            <BookingSteps active="seats" />
+          </div>
+          <button className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-slate-100 text-xl text-slate-600 transition hover:bg-slate-200" onClick={onCancel} type="button" aria-label="Close seat selection">×</button>
+        </div>
+
+        <div className="grid gap-4 p-4 sm:p-5 lg:grid-cols-[1fr_.82fr]">
+          <div>
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <h3 className="font-black">Passengers</h3>
+                <p className="mt-1 text-xs text-[var(--muted)]">Choose up to four riders per booking.</p>
+              </div>
+              <div className="flex items-center rounded-xl border border-[var(--line)] bg-[var(--cream)] p-1">
+                <button className="grid h-9 w-9 place-items-center rounded-lg text-lg font-bold text-[var(--green)] hover:bg-white disabled:opacity-30" disabled={passengers === 1} onClick={() => onPassengerChange(passengers - 1)} type="button">−</button>
+                <span className="min-w-10 text-center text-lg font-black">{passengers}</span>
+                <button className="grid h-9 w-9 place-items-center rounded-lg text-lg font-bold text-[var(--green)] hover:bg-white disabled:opacity-30" disabled={passengers === 4} onClick={() => onPassengerChange(passengers + 1)} type="button">+</button>
+              </div>
+            </div>
+
+            <div className="adaptive-card mt-4 rounded-[20px] border border-emerald-100 bg-[#f4f9f5] p-4">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div><p className="text-xs font-bold text-[var(--muted)]">FRONT OF BUS</p><p className="mt-1 text-sm font-black text-[var(--green-dark)]">Driver ◉</p></div>
+                <div className="flex gap-3 text-[10px] font-bold text-[var(--muted)]"><span>□ Available</span>{seatPreference !== "Any" && <span className="text-amber-700">□ Preferred</span>}<span className="text-[var(--orange)]">■ Selected</span><span className="text-slate-400">■ Taken</span></div>
+              </div>
+              <div className="mx-auto max-w-sm space-y-2" aria-label="Seat map">
+                {rows.map((row, rowIndex) => (
+                  <div className="grid grid-cols-[1fr_1fr_24px_1fr_1fr] gap-2" key={rowIndex}>
+                    {row.map((seat, index) => (
+                      <span className={index === 2 ? "contents" : undefined} key={seat}>
+                        {index === 2 && <span aria-hidden="true" />}
+                        <button
+                          aria-label={`Seat ${seat}${unavailableSeats.has(seat) ? ", taken" : selectedSeats.includes(seat) ? ", selected" : ""}`}
+                          className={`grid h-10 place-items-center rounded-lg text-sm font-black transition ${unavailableSeats.has(seat) ? "cursor-not-allowed bg-slate-200 text-slate-400" : selectedSeats.includes(seat) ? "bg-[var(--orange)] text-white shadow-lg shadow-orange-200" : isPreferredSeat(seat, seatPreference) ? "border-2 border-amber-300 bg-amber-50 text-[var(--green-dark)] shadow-sm hover:-translate-y-0.5" : "border border-emerald-200 bg-white text-[var(--green-dark)] hover:-translate-y-0.5 hover:border-[var(--green)]"}`}
+                          disabled={unavailableSeats.has(seat)}
+                          onClick={() => onSeatToggle(seat)}
+                          type="button"
+                        >
+                          {seat}
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <aside className="adaptive-card h-fit rounded-[20px] bg-[var(--green-dark)] p-4 text-white sm:sticky sm:top-4 sm:p-5">
+            <p className="text-xs font-bold tracking-[.16em] text-[var(--gold)]">BOOKING SUMMARY</p>
+            <h3 className="mt-3 text-xl font-black">{trip.label}</h3>
+            <div className="mt-4 space-y-2.5 border-y border-white/15 py-4 text-sm">
+              <SummaryRow label="Travel date" value={formatTravelDate(date)} />
+              <SummaryRow label="Passengers" value={String(passengers)} />
+              <SummaryRow label="Selected seats" value={selectedSeats.length ? selectedSeats.join(", ") : "Choose seats"} />
+              <SummaryRow label="Fare per rider" value={`ETB ${formatFare(trip.fare)}`} />
+            </div>
+            <div className="mt-4 rounded-xl bg-white/10 p-3"><div className="flex items-end justify-between"><span className="text-sm text-emerald-100">Total fare</span><strong className="text-2xl">ETB {formatFare(total)}</strong></div><p className="mt-1 text-xs text-emerald-100/75">{passengers} passenger{passengers === 1 ? "" : "s"} × ETB {formatFare(trip.fare)}</p></div>
+            <p className={`mt-3 rounded-xl px-3 py-2 text-xs font-bold ${seatsRemaining === 0 ? "bg-emerald-400/15 text-emerald-100" : "bg-amber-300/15 text-amber-100"}`}>
+              {seatsRemaining === 0 ? "✓ All passenger seats selected" : `Select ${seatsRemaining} more seat${seatsRemaining === 1 ? "" : "s"}`}
+            </p>
+            <p className="mt-3 text-xs leading-5 text-emerald-100/80">Your seats are protected when you continue to payment. No ticket is issued until payment is confirmed.</p>
+            <button className="mt-5 w-full rounded-xl bg-[var(--gold)] py-3.5 font-black text-[var(--green-dark)] transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-50" disabled={isBooking || seatsRemaining !== 0} onClick={onContinue} type="button">
+              {isBooking ? "Confirming…" : "Continue to payment →"}
+            </button>
+            <button className="mt-3 w-full py-2 text-sm font-bold text-emerald-100" onClick={onCancel} type="button">Choose another journey</button>
+          </aside>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function isPreferredSeat(seat: string, preference: "Any" | "Window" | "Aisle") {
+  if (preference === "Any") return false;
+  const position = seat.slice(-1);
+  return preference === "Window" ? position === "A" || position === "D" : position === "B" || position === "C";
+}
+
+function BookingSteps({ active }: { active: "seats" | "payment" | "ticket" }) {
+  const steps = [
+    ["seats", "Seats"],
+    ["payment", "Payment"],
+    ["ticket", "Ticket"],
+  ] as const;
+  const activeIndex = steps.findIndex(([key]) => key === active);
+  return <ol className="booking-steps" aria-label="Booking progress">{steps.map(([key, label], index) => <li className={index <= activeIndex ? "active" : ""} key={key}><i>{index + 1}</i><span>{label}</span></li>)}</ol>;
+}
+
+function SummaryRow({ label, light, value }: { label: string; light?: boolean; value: string }) {
+  return <div className="flex items-center justify-between gap-3"><span className={light ? "text-[var(--muted)]" : "text-emerald-100"}>{label}</span><strong className="text-right">{value}</strong></div>;
+}
+
+function PaymentModal({
+  holdExpiresAt,
+  onClose,
+  onComplete,
+  onDone,
+  passengers,
+  selectedSeats,
+  state,
+  total,
+  trip,
+}: {
+  holdExpiresAt?: string;
+  onClose: () => void;
+  onComplete: () => void;
+  onDone: () => void;
+  passengers: number;
+  selectedSeats: string[];
+  state: "ready" | "processing" | "success";
+  total: number;
+  trip: Trip;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-emerald-950/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Payment confirmation">
+      <div className="w-full max-w-lg overflow-hidden rounded-[2rem] bg-white shadow-2xl">
+        <div className="relative overflow-hidden bg-gradient-to-br from-[#12834e] to-[#075a39] p-6 text-white">
+          <div className="absolute -right-12 -top-16 h-40 w-40 rounded-full bg-white/10" />
+          <div className="relative flex items-center justify-between"><div className="text-2xl font-black">telebirr <span className="rounded-full bg-white/15 px-2 py-1 text-[10px] font-bold">CHECKOUT</span></div><button className="grid h-9 w-9 place-items-center rounded-full bg-white/10 text-xl" onClick={onClose} type="button" aria-label="Close">×</button></div>
+          <p className="relative mt-6 text-sm text-emerald-100">AddisGo ticket payment</p>
+          <p className="relative mt-1 text-4xl font-black">ETB {formatFare(total)}</p>
+          <p className="relative mt-2 text-xs text-emerald-100">{passengers} × ETB {formatFare(trip.fare)}</p>
+        </div>
+        <div className="p-6">
+          {state === "success" ? (
+            <>
+              <BookingSteps active="ticket" />
+              <div className="grid h-14 w-14 place-items-center rounded-full bg-emerald-100 text-2xl text-emerald-700">✓</div>
+              <h2 className="mt-4 text-2xl font-black">Payment confirmed</h2>
+              <p className="mt-2 text-sm leading-6 text-[var(--muted)]">Your ticket is ready for {selectedSeats.join(", ")}.</p>
+              <div className="mt-5 flex items-center justify-between rounded-2xl border border-[var(--line)] bg-[var(--cream)] p-4"><div><p className="text-xs font-bold text-[var(--orange)]">ADDISGO E-TICKET</p><p className="mt-1 font-bold">{trip.origin} → {trip.destination}</p><p className="text-sm text-[var(--muted)]">{trip.departure} · Seats {selectedSeats.join(", ")}</p></div><div className="grid h-16 w-16 grid-cols-5 gap-0.5 bg-white p-1">{Array.from({ length: 25 }, (_, index) => <span key={index} className={(index * 7 + selectedSeats.length) % 3 ? "bg-[var(--green-dark)]" : "bg-white"} />)}</div></div>
+              <button className="mt-5 w-full rounded-xl bg-[var(--green)] py-3.5 font-black text-white" onClick={onDone} type="button">View confirmation</button>
+            </>
+          ) : (
+            <>
+              <BookingSteps active="payment" />
+              <div className="flex items-center gap-3 rounded-2xl bg-emerald-50 p-4"><span className="grid h-10 w-10 place-items-center rounded-full bg-white text-xl">🔒</span><div><p className="font-bold text-[var(--green-dark)]">Payment review</p><p className="mt-0.5 text-xs text-[var(--muted)]">Check your journey and seats before confirmation.</p></div></div>
+              <div className="mt-5 space-y-3 rounded-2xl border border-[var(--line)] p-4 text-sm"><SummaryRow label="Journey" light value={trip.label} /><SummaryRow label="Seats" light value={selectedSeats.join(", ")} /><SummaryRow label="Passengers" light value={String(passengers)} /><div className="border-t border-[var(--line)] pt-3"><SummaryRow label="Total" light value={`ETB ${formatFare(total)}`} /></div></div>
+              {holdExpiresAt && <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-center text-xs font-bold text-amber-800">Seats are protected while you complete checkout.</p>}
+              <button className="mt-5 w-full rounded-xl bg-[#107a48] py-3.5 font-black text-white disabled:opacity-60" disabled={state === "processing"} onClick={onComplete} type="button">{state === "processing" ? "Confirming payment…" : "Confirm payment"}</button>
+              <button className="mt-3 w-full py-2 text-sm font-bold text-[var(--muted)]" onClick={onClose} type="button">Back to seats</button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SearchSelect({
+  error,
+  label,
+  marker,
+  onChange,
+  options,
+  recentOptions,
+  value,
+}: {
+  error?: string;
+  label: string;
+  marker: "from" | "to";
+  onChange: (value: string) => void;
+  options: readonly string[];
+  recentOptions: readonly string[];
+  value: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  const filteredOptions = options.filter((option) => option.toLocaleLowerCase().includes(normalizedQuery));
+  const matchingRecent = recentOptions.filter((option) => options.includes(option) && option !== value).slice(0, 3);
+
+  function choose(option: string) {
+    onChange(option);
+    setQuery("");
+    setOpen(false);
+  }
+
+  return (
+    <label className={`location-field relative flex min-w-0 items-center gap-3 rounded-xl border bg-[var(--cream)] px-4 py-3 transition focus-within:border-[var(--green)] focus-within:ring-2 focus-within:ring-emerald-100 ${error ? "location-field-error" : "border-[var(--line)]"}`}>
+      <span className={`text-sm ${marker === "from" ? "text-[var(--green)]" : "text-[var(--orange)]"}`}>
+        {marker === "from" ? "●" : "◆"}
+      </span>
+      <span className="min-w-0 grow">
+        <span className="block text-xs font-semibold text-[var(--muted)]">{label}</span>
+        <input
+          aria-label={label}
+          aria-expanded={open}
+          aria-invalid={Boolean(error)}
+          className="mt-0.5 w-full bg-transparent text-sm font-bold text-[var(--ink)] outline-none"
+          onBlur={() => window.setTimeout(() => setOpen(false), 120)}
+          onChange={(event) => { setQuery(event.target.value); setOpen(true); }}
+          onFocus={() => { setQuery(""); setOpen(true); }}
+          placeholder={value}
+          value={open ? query : value}
+        />
+      </span>
+      <span className="location-field-chevron" aria-hidden="true">⌄</span>
+      {open && (
+        <span className="location-menu" role="listbox" aria-label={`${label} location choices`}>
+          {matchingRecent.length > 0 && !normalizedQuery && (
+            <span className="location-menu-group">
+              <small>RECENT LOCATIONS</small>
+              {matchingRecent.map((option) => <button key={`recent-${option}`} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(option)} role="option" type="button"><i>↻</i>{option}</button>)}
+            </span>
+          )}
+          <span className="location-menu-group">
+            <small>{normalizedQuery ? "MATCHING LOCATIONS" : "ALL LOCATIONS"}</small>
+            {filteredOptions.length ? filteredOptions.map((option) => <button aria-selected={option === value} key={option} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(option)} role="option" type="button"><i>{marker === "from" ? "●" : "◆"}</i>{option}</button>) : <em>No matching location found</em>}
+          </span>
+        </span>
+      )}
+      {error && <span className="field-error" role="alert">{error}</span>}
+    </label>
+  );
+}
+
+function DateField({
+  error,
+  label,
+  minimum,
+  onChange,
+  value,
+}: {
+  error?: string;
+  label: string;
+  minimum: string;
+  onChange: (value: string) => void;
+  value: string;
+}) {
+  return (
+    <label className={`date-field relative flex min-w-0 items-center gap-3 rounded-xl border bg-[var(--cream)] px-4 py-3 transition focus-within:border-[var(--green)] focus-within:ring-2 focus-within:ring-emerald-100 ${error ? "location-field-error" : "border-[var(--line)]"}`}>
+      <span className="text-sm text-[var(--gold)]">▣</span>
+      <span className="min-w-0 grow">
+        <span className="block text-xs font-semibold text-[var(--muted)]">{label}</span>
+        <input
+          aria-label={label}
+          className="mt-0.5 w-full bg-transparent text-sm font-bold text-[var(--ink)] outline-none"
+          min={minimum || undefined}
+          onChange={(event) => onChange(event.target.value)}
+          type="date"
+          value={value}
+        />
+      </span>
+      {error && <span className="field-error" role="alert">{error}</span>}
+    </label>
+  );
+}
+
+function formatTravelDate(value: string) {
+  const parsed = new Date(`${value}T12:00:00`);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleDateString("en-ET", {
+    day: "numeric",
+    month: "short",
+    weekday: "short",
+  });
+}
+
+function RouteSkeletons() {
+  return (
+    <div className="grid gap-4" aria-label="Loading departures" aria-live="polite">
+      {[0, 1, 2].map((item) => (
+        <div className="route-skeleton h-36 rounded-2xl border border-[var(--line)] bg-white" key={item} />
+      ))}
+    </div>
+  );
 }
 function toTrip(item: unknown): Trip | null {
   if (!item || typeof item !== "object") return null;
-  const value = item as { id?: string; departure_at?: string; arrival_at?: string; fare_etb?: number; coach_name?: string; capacity?: number; route?: { service_type?: ServiceType; public_code?: string; operator_name?: string; origin?: { name?: string }; destination?: { name?: string } } };
+  const value = item as { id?: string; departure_at?: string; arrival_at?: string; fare_etb?: number; coach_name?: string; capacity?: number; route?: { id?: string; service_type?: ServiceType; public_code?: string; operator_name?: string; origin?: { name?: string }; destination?: { name?: string } } };
   if (!value.id || !value.departure_at || !value.arrival_at || !value.route?.service_type || !value.route.origin?.name || !value.route.destination?.name) return null;
   const departure = new Date(value.departure_at); const arrival = new Date(value.arrival_at);
   const durationMinutes = Math.max(0, Math.round((arrival.getTime() - departure.getTime()) / 60000));
   const duration = durationMinutes >= 60 ? `${Math.floor(durationMinutes / 60)}h ${durationMinutes % 60}m` : `${durationMinutes} min`;
   const time = (date: Date) => date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  return { id: value.id, service: value.route.service_type, label: value.route.service_type === "city" ? `Route ${value.route.public_code ?? ""}` : `${value.route.origin.name} → ${value.route.destination.name}`, operator: value.route.operator_name ?? "Partner operator", departure: time(departure), arrival: time(arrival), duration, origin: value.route.origin.name, destination: value.route.destination.name, fare: Number(value.fare_etb ?? 0), seats: value.capacity ?? 0, tag: "Operator schedule", coach: value.coach_name ?? "Coach" };
+  return {
+    id: value.id,
+    routeId: value.route.id,
+    service: value.route.service_type,
+    label: value.route.service_type === "city"
+      ? `Route ${value.route.public_code ?? ""}`
+      : `${value.route.origin.name} → ${value.route.destination.name}`,
+    operator: value.route.operator_name ?? "Partner operator",
+    departure: time(departure),
+    arrival: time(arrival),
+    departureIso: value.departure_at,
+    arrivalIso: value.arrival_at,
+    duration,
+    origin: value.route.origin.name,
+    destination: value.route.destination.name,
+    fare: Number(value.fare_etb ?? 0),
+    seats: value.capacity ?? 0,
+    tag: "Operator schedule",
+    coach: value.coach_name ?? "Coach",
+  };
 }
-function Stat({ value, label, pulse }: { value: string; label: string; pulse?: boolean }) { return <div className="rounded-xl border border-white/65 bg-white/86 p-3 text-[var(--green-dark)]"><div className="flex items-center gap-2 text-xl font-bold">{pulse && <span className="pulse-dot h-2.5 w-2.5 rounded-full bg-[#d86631]" />}{value}</div><div className="text-xs text-slate-500">{label}</div></div>; }
-function Step({ number, title, text }: { number: string; title: string; text: string }) { return <article className="rounded-2xl border border-emerald-100 bg-white p-6"><span className="text-sm font-black text-[var(--orange)]">{number}</span><h3 className="mt-5 text-xl font-bold">{title}</h3><p className="mt-2 text-sm leading-6 text-[var(--muted)]">{text}</p></article>; }
-function TripCard({ trip, selected, onSelect }: { trip: Trip; selected: boolean; onSelect: () => void }) { return <article className={`card-shadow rounded-2xl border bg-white p-5 transition sm:p-6 ${selected ? "border-[var(--green)] ring-2 ring-emerald-100" : "border-[var(--line)] hover:border-emerald-300"}`}><div className="grid items-center gap-5 lg:grid-cols-[1fr_auto_auto]"><div><div className="flex flex-wrap items-center gap-2"><span className="rounded-md bg-emerald-50 px-2 py-1 text-xs font-bold text-[var(--green)]">{trip.label}</span><span className="text-sm font-semibold text-[var(--muted)]">{trip.operator}</span><span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800">{trip.tag}</span></div><div className="mt-4 flex items-center gap-4 sm:gap-6"><div><div className="text-2xl font-bold tracking-tight">{trip.departure}</div><div className="mt-1 text-xs text-[var(--muted)]">{trip.origin}</div></div><div className="min-w-16 grow text-center"><div className="text-xs text-[var(--muted)]">{trip.duration}</div><div className="mt-1 border-t border-dashed border-[var(--green)]" /></div><div className="text-right"><div className="text-2xl font-bold tracking-tight">{trip.arrival}</div><div className="mt-1 text-xs text-[var(--muted)]">{trip.destination}</div></div></div><div className="mt-4 flex flex-wrap gap-3 text-xs text-[var(--muted)]"><span>◷ Direct route</span><span>•</span><span>{trip.coach}</span><span>•</span><span className={trip.seats < 8 ? "font-bold text-[var(--orange)]" : ""}>{trip.seats} seats left</span></div></div><div className="border-t border-[var(--line)] pt-4 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0"><div className="text-xs text-[var(--muted)]">per passenger</div><div className="mt-1 text-2xl font-bold text-[var(--green-dark)]">ETB {formatFare(trip.fare)}</div></div><button className="rounded-xl border-2 border-[var(--green)] px-5 py-3 text-sm font-bold text-[var(--green)] transition hover:bg-[var(--green)] hover:text-white" onClick={onSelect} type="button">{selected ? "Selected" : trip.service === "city" ? "View journey" : "Choose seats"}</button></div></article>; }
-function Alert({ title, text, tone }: { title: string; text: string; tone: "green" | "orange" | "blue" }) { const colors = { green: "border-emerald-100 bg-white text-emerald-800", orange: "border-orange-100 bg-white text-orange-800", blue: "border-sky-100 bg-white text-sky-800" }; return <article className={`rounded-2xl border p-4 ${colors[tone]}`}><div className="text-sm font-bold">{title}</div><p className="mt-1 text-xs leading-5 text-slate-600">{text}</p></article>; }
+function CompactInfo({ icon, title, text }: { icon: string; title: string; text: string }) {
+  return (
+    <article>
+      <span>{icon}</span>
+      <div><strong>{title}</strong><p>{text}</p></div>
+    </article>
+  );
+}
+
+function FooterLinks({ title, links }: { title: string; links: Array<[string, string]> }) {
+  return (
+    <nav className="footer-links" aria-label={title}>
+      <strong>{title}</strong>
+      {links.map(([label, href]) => <a href={href} key={`${label}-${href}`}>{label}</a>)}
+    </nav>
+  );
+}
+function TripCard({ featured, isSaved, onSave, onSelect, selected, trip }: { featured?: boolean; isSaved: boolean; onSave: () => void; onSelect: () => void; selected: boolean; trip: Trip }) {
+  const soldOut = trip.seats <= 0;
+  const limitedSeats = trip.seats > 0 && trip.seats < 8;
+  const availabilityLabel = soldOut ? "Sold out" : limitedSeats ? `${trip.seats} seats left` : `${trip.seats} seats available`;
+  return (
+    <article className={`trip-result-card trip-result-${trip.service} ${featured ? "trip-result-featured" : ""} ${selected ? "trip-result-selected" : ""} ${soldOut ? "trip-result-sold-out" : ""}`}>
+      <div className="trip-result-accent" aria-hidden="true" />
+      <div className="trip-operator-mark" aria-hidden="true">
+        <span>{trip.service === "city" ? "CITY" : "COACH"}</span>
+        <i>▰</i>
+      </div>
+      <div className="trip-result-main">
+        <div className="trip-result-badges">
+          <span className="route-badge">{trip.label}</span>
+          {featured && <span className="recommended-badge">Recommended</span>}
+          <span className={soldOut ? "sold-out-badge" : "on-time-badge"}><i /> {soldOut ? "Sold out" : "On time"}</span>
+        </div>
+        <p className="trip-operator-name"><strong>{trip.operator}</strong><span>Operated with {trip.coach}</span></p>
+        <div className="trip-timeline">
+          <div><strong>{trip.departure}</strong><span>{trip.origin}</span></div>
+          <div className="trip-duration"><span>{trip.duration}</span><i><b>›</b></i><small>Direct</small></div>
+          <div><strong>{trip.arrival}</strong><span>{trip.destination}</span></div>
+        </div>
+      </div>
+      <div className="trip-result-meta">
+        <span className={limitedSeats ? "limited-seats" : soldOut ? "sold-out-seats" : ""}><b>{availabilityLabel}</b></span>
+        <span>{trip.service === "city" ? "Frequent city service" : "Reserved seating"}</span>
+        <span>QR digital ticket</span>
+      </div>
+      <div className="trip-result-price">
+        <small>ONE-WAY FARE</small>
+        <strong>ETB {formatFare(trip.fare)}</strong>
+        <span>Taxes included</span>
+      </div>
+      <div className="trip-result-actions">
+        <button aria-label={isSaved ? "Remove saved journey" : "Save journey"} className={isSaved ? "saved-trip-button" : ""} onClick={onSave} type="button">{isSaved ? "★" : "☆"}</button>
+        <button disabled={soldOut} onClick={onSelect} type="button">{soldOut ? "Sold out" : selected ? "Selected" : trip.service === "city" ? "View journey" : "Choose seats"} {!soldOut && <span aria-hidden="true">→</span>}</button>
+      </div>
+    </article>
+  );
+}
 function ConfirmationCard({ confirmation, onClose }: { confirmation: { title: string; detail: string; ticket?: string }; onClose: () => void }) {
   return <aside className="fixed bottom-24 left-1/2 z-40 w-[min(440px,calc(100%-32px))] -translate-x-1/2 overflow-hidden rounded-2xl border border-emerald-200 bg-white shadow-2xl" role="status" aria-live="polite">
     <div className="flex items-start gap-3 bg-emerald-50 p-4"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[var(--green)] text-xl font-black text-white">✓</span><div className="min-w-0 flex-1"><p className="font-bold text-[var(--green-dark)]">{confirmation.title}</p><p className="mt-1 text-sm leading-5 text-emerald-900/75">{confirmation.detail}</p></div><button className="text-lg text-emerald-800/60 hover:text-emerald-900" onClick={onClose} aria-label="Close confirmation" type="button">×</button></div>

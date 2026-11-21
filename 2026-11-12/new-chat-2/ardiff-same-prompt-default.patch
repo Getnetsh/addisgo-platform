@@ -1,0 +1,189 @@
+--- a/README.md
++++ b/README.md
+@@ -641,9 +641,22 @@
+ 
+ ## Thesis evaluation
+ 
+-### Scoring repairs against the benchmark reference
+-
+-The pipeline reconstructs the benchmark's canonical Java method from its
++### Optional benchmark-reference evaluation
++
++The default thesis workflow generates independent Java candidates from the
++same natural-language prompt, compares the candidates pairwise with ARDiff,
++and uses their behavioral differences as repair feedback. The benchmark
++supplies programming tasks. Default runs use generated candidates for
++comparison and repair.
++
++An optional evaluation condition scores candidates against the supplied
++benchmark solution after repair. Enable it explicitly:
++
++```powershell
++python run_pipeline.py --tasks Java/1 --score-benchmark-reference
++```
++
++In that evaluation condition, the pipeline reconstructs the benchmark's canonical Java method from its
+ declaration and solution body. It compiles and runs the supplied JVM tests
+ with assertions enabled before accepting that method as a reference. ARDiff
+ then compares each initial and final cluster representative with the checked
+@@ -660,7 +673,7 @@
+ this experiment. The strength of the result still depends on the reference,
+ the modeled input domain, and the verifier's observable behavior.
+ 
+-The existing `passed` and `clusters_fixed_by_feedback` fields describe
++In both modes, the `passed` and `clusters_fixed_by_feedback` fields describe
+ agreement with the largest generated cluster. The independent
+ `summary.reference_repairs` counters use attempted repairs as the
+ denominator. They report equivalent, non-equivalent, and unknown outcomes,
+--- a/run_pipeline.py
++++ b/run_pipeline.py
+@@ -50,7 +50,8 @@
+ 
+ 
+ def run_pipeline(task_ids: list = None, n_programs: int = LLM_N_PROGRAMS,
+-                 temperature: float = LLM_TEMPERATURE, task_limit: int = TASK_LIMIT):
++                 temperature: float = LLM_TEMPERATURE, task_limit: int = TASK_LIMIT,
++                 *, score_benchmark_reference: bool = False):
+     print_banner(n_programs, temperature, task_limit)
+ 
+     tasks = load_ardiff_compatible_tasks()
+@@ -82,10 +83,7 @@
+         "total_clusters":             0,
+         "clusters_passed":            0,
+         "clusters_fixed_by_feedback": 0,
+-        "reference_repairs": {
+-            "attempted": 0, "equivalent": 0, "non_equivalent": 0, "unknown": 0,
+-            "majority_agreement_reference_mismatch": 0, "corrected_against_reference": 0,
+-        },
++        "benchmark_reference_scoring": score_benchmark_reference,
+         "total_ardiff_pairs":         0,
+         "ardiff_equivalent":          0,
+         # Subset of ardiff_equivalent decided because the two programs are
+@@ -94,6 +92,12 @@
+         "ardiff_nonequivalent":       0,
+         "ardiff_unclear":             0,
+     }
++
++    if score_benchmark_reference:
++        summary["reference_repairs"] = {
++            "attempted": 0, "equivalent": 0, "non_equivalent": 0, "unknown": 0,
++            "majority_agreement_reference_mismatch": 0, "corrected_against_reference": 0,
++        }
+ 
+     completed_ids = set()
+     if os.path.exists(results_path):
+@@ -198,12 +202,14 @@
+                                               max_iterations=MAX_ITERATIONS,
+                                               pairs=cluster_result["pairs"])
+ 
+-            print("  Scoring against the benchmark reference...")
+-            reference_evaluation = evaluate_reference(
+-                task, cluster_result["clusters"], final_results, precondition,
+-            )
+-            for key, count in reference_evaluation["repairs"].items():
+-                summary["reference_repairs"][key] += count
++            if score_benchmark_reference:
++                print("  Scoring against the benchmark reference...")
++                reference_evaluation = evaluate_reference(
++                    task, cluster_result["clusters"], final_results, precondition,
++                )
++                task_record["reference_evaluation"] = reference_evaluation
++                for key, count in reference_evaluation["repairs"].items():
++                    summary["reference_repairs"][key] += count
+ 
+             # ── Step 5: Update ARDiff output files after feedback ───
+             # Preserve the original comparisons and write successful repair verdicts separately.
+@@ -252,7 +258,6 @@
+                 "clusters":         cluster_result["clusters"],
+                 "cluster_pairs":    cluster_result["pairs"],
+                 "final_results":    final_results,
+-                "reference_evaluation": reference_evaluation,
+                 "n_clusters":       cluster_result["n_clusters"],
+                 "n_ardiff_errors":  cluster_result["n_errors"],
+                 "clusters_passed":  passed,
+@@ -312,12 +317,13 @@
+     print(f"  Total clusters:           {summary['total_clusters']}")
+     print(f"  Clusters agreeing with largest cluster: {summary['clusters_passed']}")
+     print(f"  Fixed by feedback loop:   {summary['clusters_fixed_by_feedback']}")
+-    scored = summary["reference_repairs"]
+-    print(f"  Reference-scored repairs: {scored['attempted']} attempted, "
+-          f"{scored['equivalent']} equivalent, {scored['non_equivalent']} non-equivalent, "
+-          f"{scored['unknown']} unknown")
+-    print(f"  Majority agreement with reference mismatch: {scored['majority_agreement_reference_mismatch']}")
+-    print(f"  Corrections confirmed against reference: {scored['corrected_against_reference']}")
++    if score_benchmark_reference:
++        scored = summary["reference_repairs"]
++        print(f"  Reference-scored repairs: {scored['attempted']} attempted, "
++              f"{scored['equivalent']} equivalent, {scored['non_equivalent']} non-equivalent, "
++              f"{scored['unknown']} unknown")
++        print(f"  Majority agreement with reference mismatch: {scored['majority_agreement_reference_mismatch']}")
++        print(f"  Corrections confirmed against reference: {scored['corrected_against_reference']}")
+     print(f"  ARDiff pairs — equiv:     {summary['ardiff_equivalent']}")
+     print(f"  ARDiff pairs — non-equiv: {summary['ardiff_nonequivalent']}")
+     print(f"  ARDiff pairs — unclear:   {summary['ardiff_unclear']}")
+@@ -340,6 +346,8 @@
+                         help="Override TASK_LIMIT from config")
+     parser.add_argument("--temp",  type=float, default=None,
+                         help="LLM temperature (default: from config)")
++    parser.add_argument("--score-benchmark-reference", action="store_true",
++                        help="Optionally score initial and repaired candidates against the benchmark")
+     args = parser.parse_args()
+ 
+     # NOTE: both overrides below used to monkey-patch config.LLM_TEMPERATURE /
+@@ -358,5 +366,6 @@
+         print(f"  Task limit overridden: {args.limit}")
+ 
+     summary, _ = run_pipeline(task_ids=args.tasks, n_programs=args.n,
+-                              temperature=run_temperature, task_limit=run_task_limit)
++                              temperature=run_temperature, task_limit=run_task_limit,
++                              score_benchmark_reference=args.score_benchmark_reference)
+     sys.exit(1 if summary["tasks_failed"] else 0)
+--- a/tests/test_ardiff_comparison_integrity.py
++++ b/tests/test_ardiff_comparison_integrity.py
+@@ -65,18 +65,34 @@
+              "final_raw_output": "repaired comparison"},
+         ]
+         Path(WORKSPACE_DIR).mkdir(parents=True, exist_ok=True)
+-        with tempfile.TemporaryDirectory(dir=WORKSPACE_DIR) as directory:
+-            with patch.object(run_pipeline, "RESULTS_DIR", directory), \
+-                    patch.object(run_pipeline, "LOGS_DIR", str(Path(directory) / "logs")), \
+-                    patch.object(run_pipeline, "generate_programs", return_value=["a", "b"]), \
+-                    patch("pipeline.cluster_builder.run_ardiff", return_value=verdict(False)), \
+-                    patch.object(run_pipeline, "run_feedback_loop", return_value=repair_results):
+-                summary, _ = run_pipeline.run_pipeline(task_ids=["Java/1"], n_programs=2)
+-            self.assertEqual(summary["tasks_completed"], 1)
+-            original, = Path(directory).rglob("pair_0_1_NON-EQUIVALENT.txt")
+-            repaired, = Path(directory).rglob("pair_0_1_EQUIVALENT_fixed_iter1.txt")
+-            self.assertIn("test verdict False", original.read_text(encoding="utf-8"))
+-            self.assertIn("repaired comparison", repaired.read_text(encoding="utf-8"))
++        reference_report = {"validation": {"passed": True}, "repairs": {"attempted": 1}}
++        for options in ({}, {"score_benchmark_reference": True}):
++            enabled = bool(options)
++            with self.subTest(reference_scoring=enabled):
++                with tempfile.TemporaryDirectory(dir=WORKSPACE_DIR) as directory:
++                    with patch.object(run_pipeline, "RESULTS_DIR", directory), \
++                            patch.object(run_pipeline, "LOGS_DIR", str(Path(directory) / "logs")), \
++                            patch.object(run_pipeline, "generate_programs", return_value=["a", "b"]), \
++                            patch("pipeline.cluster_builder.run_ardiff", return_value=verdict(False)), \
++                            patch.object(run_pipeline, "run_feedback_loop", return_value=repair_results), \
++                            patch.object(run_pipeline, "evaluate_reference", return_value=reference_report) as score:
++                        summary, records = run_pipeline.run_pipeline(
++                            task_ids=["Java/1"], n_programs=2, **options,
++                        )
++                    self.assertEqual(summary["tasks_completed"], 1)
++                    original, = Path(directory).rglob("pair_0_1_NON-EQUIVALENT.txt")
++                    repaired, = Path(directory).rglob("pair_0_1_EQUIVALENT_fixed_iter1.txt")
++                    self.assertIn("test verdict False", original.read_text(encoding="utf-8"))
++                    self.assertIn("repaired comparison", repaired.read_text(encoding="utf-8"))
++                    self.assertIs(summary["benchmark_reference_scoring"], enabled)
++                    if enabled:
++                        score.assert_called_once()
++                        self.assertEqual(summary["reference_repairs"]["attempted"], 1)
++                        self.assertEqual(records[0]["reference_evaluation"], reference_report)
++                    else:
++                        score.assert_not_called()
++                        self.assertNotIn("reference_repairs", summary)
++                        self.assertNotIn("reference_evaluation", records[0])
+ 
+ 
+ if __name__ == "__main__":

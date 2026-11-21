@@ -1,0 +1,125 @@
+path = "src/main/java/equiv/checking/Instrumentation.java"
+with open(path, "r") as f:
+    content = f.read()
+
+# Use short unique anchors to slice out the old method
+start_anchor = '    public String getMainProcedure(String newClassName, String methodName, String[] methodParams,\n'
+end_anchor   = '    public void saveNewProcedure('
+
+start_idx = content.find(start_anchor)
+end_idx   = content.find(end_anchor)
+
+if start_idx == -1:
+    print("ERROR: start anchor not found")
+elif end_idx == -1:
+    print("ERROR: end anchor not found")
+else:
+    old_block = content[start_idx:end_idx]
+    print(f"Found block ({len(old_block)} chars), replacing...")
+
+    new_block = (
+        '    public String getMainProcedure(String newClassName, String methodName, String[] methodParams,\n'
+        '            String[] constructorParams, Map<String, String> variablesTypesMapping) {\n'
+        '        boolean has2DArray = false;\n'
+        '        boolean has1DArray = false;\n'
+        '        for (String param : methodParams) {\n'
+        '            String pt = typesMapping.get(variablesTypesMapping.get(param));\n'
+        '            if (pt != null && is2DArray(pt))     { has2DArray = true; break; }\n'
+        '            if (pt != null && pt.endsWith("[]")) { has1DArray = true; }\n'
+        '        }\n'
+        '        String wrapperMethod = "";\n'
+        '        String callTarget = methodName;\n'
+        '        if (has2DArray) {\n'
+        '            String wrapperName = methodName + "_sym";\n'
+        '            callTarget = wrapperName;\n'
+        '            jpfTargetMethod = wrapperName;\n'
+        '            String wp = "", ab = "", ca = "";\n'
+        '            for (String param : methodParams) {\n'
+        '                String pt = typesMapping.get(variablesTypesMapping.get(param));\n'
+        '                if (pt != null && is2DArray(pt)) {\n'
+        '                    String et = pt.replace("[][]", "");\n'
+        '                    for (int r=0;r<array2DRows;r++) for (int c=0;c<array2DCols;c++) wp += "int Un"+param+"_"+r+"_"+c+",";\n'
+        '                    ab += pt+" "+param+" = new "+et+"[][]{";  // dynamic dims\n'
+        '                    for (int r=0;r<array2DRows;r++) {\n'
+        '                        ab += "{";\n'
+        '                        for (int c=0;c<array2DCols;c++) { ab += "Un"+param+"_"+r+"_"+c; if(c<array2DCols-1) ab+=","; }\n'
+        '                        ab += "}";\n'
+        '                        if (r<array2DRows-1) ab += ",";\n'
+        '                    }\n'
+        '                    ab += "};\\n";\n'
+        '                    ca += param+",";\n'
+        '                } else if (pt != null) { wp += pt+" Un"+param+","; ca += "Un"+param+","; }\n'
+        '            }\n'
+        '            if (wp.endsWith(",")) wp=wp.substring(0,wp.length()-1);\n'
+        '            if (ca.endsWith(",")) ca=ca.substring(0,ca.length()-1);\n'
+        '            wrapperMethod = "public static int "+wrapperName+"("+wp+"){\\n"\n'
+        '                    +ab+"return "+methodName+"("+ca+");\\n}\\n";\n'
+        '            System.out.println("[INFO] Generated 2D wrapper: "+wrapperName);\n'
+        '        } else if (has1DArray) {\n'
+        '            String wrapperName = methodName + "_sym";\n'
+        '            callTarget = wrapperName;\n'
+        '            jpfTargetMethod = wrapperName;\n'
+        '            String wp = "", ab = "", ca = "";\n'
+        '            for (String param : methodParams) {\n'
+        '                String pt = typesMapping.get(variablesTypesMapping.get(param));\n'
+        '                if (pt != null && pt.endsWith("[]") && !is2DArray(pt)) {\n'
+        '                    String et = pt.replace("[]", "");\n'
+        '                    for (int k = 0; k < array1DLen; k++) wp += et+" Un"+param+"_"+k+",";\n'
+        '                    ab += pt+" "+param+" = new "+et+"[]{";\n'
+        '                    for (int k = 0; k < array1DLen; k++) { ab += "Un"+param+"_"+k; if(k<array1DLen-1) ab+=","; }\n'
+        '                    ab += "};\\n";\n'
+        '                    ca += param+",";\n'
+        '                } else if (pt != null) { wp += pt+" Un"+param+","; ca += "Un"+param+","; }\n'
+        '            }\n'
+        '            if (wp.endsWith(",")) wp=wp.substring(0,wp.length()-1);\n'
+        '            if (ca.endsWith(",")) ca=ca.substring(0,ca.length()-1);\n'
+        '            boolean assumeVoid = methodName.toLowerCase().contains("sort");\n'
+        '            String body;\n'
+        '            if (assumeVoid) {\n'
+        '                body = ab + methodName+"("+ca+");\\n" + "int _chk = 0;\\n";\n'
+        '                for (String param : methodParams) {\n'
+        '                    String pt = typesMapping.get(variablesTypesMapping.get(param));\n'
+        '                    if (pt != null && pt.endsWith("[]") && !is2DArray(pt))\n'
+        '                        for (int k = 0; k < array1DLen; k++)\n'
+        '                            body += "_chk = _chk * 31 + "+param+"["+k+"];\\n";\n'
+        '                }\n'
+        '                body += "return _chk;\\n";\n'
+        '            } else {\n'
+        '                body = ab + "return "+methodName+"("+ca+");\\n";\n'
+        '            }\n'
+        '            wrapperMethod = "public static int "+wrapperName+"("+wp+"){\\n"+body+"}\\n";\n'
+        '            System.out.println("[INFO] Generated 1D array wrapper (assumeVoid="+assumeVoid+", len="+array1DLen+"): "+wrapperName);\n'
+        '        } else {\n'
+        '            jpfTargetMethod = methodName;\n'
+        '        }\n'
+        '        String mainProcedure = "public static void main(String[] args){\\n"\n'
+        '                + newClassName + toolName + " temp = new " + newClassName + toolName + "(";\n'
+        '        for (String type : constructorParams) {\n'
+        '            String paramType = typesMapping.get(type);\n'
+        '            if (paramType == null) paramType = "int";\n'
+        '            mainProcedure += valueBasedOnType(paramType) + ",";\n'
+        '        }\n'
+        '        if (constructorParams != null && constructorParams.length > 0)\n'
+        '            mainProcedure = mainProcedure.substring(0, mainProcedure.length() - 1);\n'
+        '        mainProcedure += ");\\n" + "temp." + callTarget + "(";\n'
+        '        for (String param : methodParams) {\n'
+        '            String paramType = typesMapping.get(variablesTypesMapping.get(param));\n'
+        '            if (paramType == null) paramType = "int";\n'
+        '            if (has2DArray && is2DArray(paramType)) {\n'
+        '                int v=1; for (int r=0;r<array2DRows;r++) for (int c=0;c<array2DCols;c++) mainProcedure += (v++)+",";\n'
+        '            } else if (has1DArray && paramType.endsWith("[]") && !is2DArray(paramType)) {\n'
+        '                for (int k = 0; k < array1DLen; k++) mainProcedure += (k+1)+",";\n'
+        '            } else { mainProcedure += valueBasedOnType(paramType) + ","; }\n'
+        '        }\n'
+        '        numParameters = methodParams.length;\n'
+        '        if (methodParams != null && methodParams.length > 0)\n'
+        '            mainProcedure = mainProcedure.substring(0, mainProcedure.length() - 1);\n'
+        '        mainProcedure += ");\\n}\\n";\n'
+        '        return wrapperMethod + mainProcedure;\n'
+        '    }\n\n'
+    )
+
+    content = content[:start_idx] + new_block + content[end_idx:]
+    with open(path, "w") as f:
+        f.write(content)
+    print("PATCH 3 OK")

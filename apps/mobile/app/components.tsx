@@ -14,7 +14,7 @@ import {
 import { destinationImages } from "./data";
 import { styles } from "./styles";
 import { gold, green, ink } from "./theme";
-import type { AppNotification, Tab, Ticket, Trip } from "./types";
+import type { AppNotification, LiveTripTracking, Tab, Ticket, Trip } from "./types";
 export function SwitchButton({
   active,
   label,
@@ -283,14 +283,18 @@ export function TripsEmptyState({ onPress }: { onPress: () => void }) {
 export function ReceiptCard({
   ticket,
   onPress,
+  onRebook,
 }: {
   ticket: Ticket;
   onPress: () => void;
+  onRebook?: () => void;
 }) {
   return (
-    <Pressable onPress={onPress} style={styles.receipt}>
+    <View style={styles.receipt}>
       <View style={styles.receiptInfo}>
-        <Text style={styles.receiptLabel}>ADDISGO · PAID TICKET</Text>
+        <Text style={styles.receiptLabel}>
+          ADDISGO · {ticket.status === "cancelled" ? "CANCELLED TICKET" : "PAID TICKET"}
+        </Text>
         <Text style={styles.receiptRoute}>{ticket.route}</Text>
         <Text style={styles.receiptDetail}>
           {ticket.operator} · Seat {ticket.seat}
@@ -298,14 +302,21 @@ export function ReceiptCard({
         <Text style={styles.receiptDetail}>
           {ticket.departure} · {ticket.paidAt}
         </Text>
-        <Text style={styles.receiptReference}>Tap to open ticket</Text>
+        <Text style={styles.receiptReference}>Reference · {ticket.reference}</Text>
       </View>
-      <View style={styles.qr}>
-        <Text style={styles.qrText}>
-          ▦{"\n"}▥{"\n"}▦
-        </Text>
+      <View style={styles.receiptActions}>
+        <Pressable onPress={onPress} style={styles.receiptTicketAction}>
+          <MaterialCommunityIcons name="qrcode-scan" color="white" size={18} />
+          <Text style={styles.receiptTicketActionText}>Ticket</Text>
+        </Pressable>
+        {onRebook && (
+          <Pressable onPress={onRebook} style={styles.receiptRebookAction}>
+            <MaterialCommunityIcons name="repeat" color={green} size={18} />
+            <Text style={styles.receiptRebookActionText}>Rebook</Text>
+          </Pressable>
+        )}
       </View>
-    </Pressable>
+    </View>
   );
 }
 
@@ -313,10 +324,18 @@ export function UpcomingTripCard({
   ticket,
   onOpenTicket,
   onTrackBus,
+  onChangeTrip,
+  onCancelTrip,
+  reminderSet,
+  onSetReminder,
 }: {
   ticket: Ticket;
   onOpenTicket: () => void;
   onTrackBus: () => void;
+  onChangeTrip: () => void;
+  onCancelTrip: () => void;
+  reminderSet: boolean;
+  onSetReminder: () => void;
 }) {
   return (
     <View style={styles.upcomingTripCard}>
@@ -357,20 +376,52 @@ export function UpcomingTripCard({
           <Text style={styles.openTicketActionText}>Ticket</Text>
         </Pressable>
       </View>
+      <View style={styles.upcomingTripSecondaryActions}>
+        <Pressable onPress={onSetReminder} style={styles.reminderTripAction}>
+          <MaterialCommunityIcons
+            name={reminderSet ? "bell-check" : "bell-outline"}
+            color={gold}
+            size={17}
+          />
+          <Text style={styles.reminderTripActionText}>
+            {reminderSet ? "Reminder set" : "Remind me"}
+          </Text>
+        </Pressable>
+        <Pressable onPress={onChangeTrip} style={styles.changeTripAction}>
+          <MaterialCommunityIcons name="calendar-edit" color={green} size={17} />
+          <Text style={styles.changeTripActionText}>Change trip</Text>
+        </Pressable>
+        <Pressable onPress={onCancelTrip} style={styles.cancelTripAction}>
+          <MaterialCommunityIcons name="close-circle-outline" color="#B44A3D" size={17} />
+          <Text style={styles.cancelTripActionText}>Cancel trip</Text>
+        </Pressable>
+      </View>
     </View>
   );
 }
 
 export function TripTrackingModal({
   ticket,
+  tracking,
+  loading,
+  error,
   onClose,
 }: {
   ticket: Ticket | null;
+  tracking: LiveTripTracking | null;
+  loading: boolean;
+  error: string | null;
   onClose: () => void;
 }) {
   const [from, to] = ticket?.route.includes("→")
     ? ticket.route.split("→").map((place) => place.trim())
     : ["Megenagna", "Mexico Square"];
+  const statusLabel = tracking
+    ? tracking.journeyStatus.replace("_", " ")
+    : "scheduled";
+  const etaLabel = tracking?.etaMinutes === null || tracking?.etaMinutes === undefined
+    ? "—"
+    : `${tracking.etaMinutes} min`;
 
   return (
     <Modal
@@ -396,13 +447,21 @@ export function TripTrackingModal({
               <MaterialCommunityIcons name="bus" color="white" size={28} />
             </View>
             <View style={styles.trackingStatusCopy}>
-              <Text style={styles.trackingStatusTitle}>Bus is on its route</Text>
+              <Text style={styles.trackingStatusTitle}>
+                {statusLabel.charAt(0).toUpperCase() + statusLabel.slice(1)}
+              </Text>
               <Text style={styles.trackingStatusText}>
-                Live location refreshes automatically while your bus is moving.
+                {loading
+                  ? "Refreshing live journey details…"
+                  : error
+                    ? error
+                    : tracking?.locationLabel
+                      ? `Bus currently near ${tracking.locationLabel}.`
+                      : "Live location will appear when the operator starts the journey."}
               </Text>
             </View>
             <View style={styles.trackingEta}>
-              <Text style={styles.trackingEtaValue}>12 min</Text>
+              <Text style={styles.trackingEtaValue}>{etaLabel}</Text>
               <Text style={styles.trackingEtaLabel}>ETA</Text>
             </View>
           </View>
@@ -427,6 +486,21 @@ export function TripTrackingModal({
               <Text style={styles.liveMapOnRoute}>Bus now</Text>
               <Text numberOfLines={1} style={styles.liveMapPlace}>
                 {to}
+              </Text>
+            </View>
+            <View>
+              <View style={styles.trackingProgress}>
+                <View
+                  style={[
+                    styles.trackingProgressFill,
+                    {
+                    width: `${Math.max(0, Math.min(100, tracking?.progressPercent ?? 0))}%`,
+                    },
+                  ]}
+                />
+              </View>
+              <Text style={[styles.trackingStatusText, styles.trackingProgressText]}>
+                {tracking ? `${tracking.progressPercent}% of the route completed` : "Waiting for live route updates"}
               </Text>
             </View>
           </View>
@@ -615,15 +689,21 @@ function formatNotificationTime(createdAt: string) {
 export function SignInModal({
   visible,
   phone,
+  otp,
   setPhone,
+  setOtp,
   onClose,
   onSubmit,
+  otpRequested,
 }: {
   visible: boolean;
   phone: string;
+  otp: string;
   setPhone: (phone: string) => void;
+  setOtp: (otp: string) => void;
   onClose: () => void;
   onSubmit: () => void;
+  otpRequested: boolean;
 }) {
   return (
     <Modal
@@ -636,8 +716,7 @@ export function SignInModal({
         <View style={styles.modalCard}>
           <Text style={styles.modalTitle}>Sign in to AddisGo</Text>
           <Text style={styles.modalDetail}>
-            Use your Ethiopian mobile number. This is a safe demo sign-in; no
-            real SMS is sent.
+            Enter your mobile number and verification code to continue.
           </Text>
           <TextInput
             value={phone}
@@ -646,8 +725,21 @@ export function SignInModal({
             style={styles.phoneInput}
             placeholder="+251913655539"
           />
+          {otpRequested ? (
+            <TextInput
+              value={otp}
+              onChangeText={setOtp}
+              keyboardType="number-pad"
+              maxLength={6}
+              secureTextEntry
+              style={styles.phoneInput}
+              placeholder="Verification code"
+            />
+          ) : null}
           <Pressable onPress={onSubmit} style={styles.continueButton}>
-            <Text style={styles.continueButtonText}>Continue</Text>
+            <Text style={styles.continueButtonText}>
+              {otpRequested ? "Verify and sign in" : "Send verification code"}
+            </Text>
           </Pressable>
           <Pressable onPress={onClose} style={styles.cancelButton}>
             <Text style={styles.cancelText}>Cancel</Text>
@@ -719,7 +811,7 @@ export function PaymentModal({
             <View>
               <Text style={styles.methodTitle}>Telebirr</Text>
               <Text style={styles.methodCaption}>
-                Demo payment · no money charged
+                Payment confirmation · no money charged
               </Text>
             </View>
             <MaterialCommunityIcons
@@ -884,7 +976,7 @@ export function TicketModal({
   onClose: () => void;
 }) {
   const qrValue = ticket
-    ? `addisgo://ticket/${ticket.reference}?seat=${ticket.seat}&route=${encodeURIComponent(ticket.route)}`
+    ? `addisgo://ticket?ref=${encodeURIComponent(ticket.reference)}`
     : "addisgo://ticket";
   return (
     <Modal

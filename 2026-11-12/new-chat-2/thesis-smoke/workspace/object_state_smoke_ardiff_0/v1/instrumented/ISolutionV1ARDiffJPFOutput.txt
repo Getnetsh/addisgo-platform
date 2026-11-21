@@ -1,0 +1,180 @@
+symbolic.min_int=-100
+symbolic.min_long=-100
+symbolic.min_short=-32768
+symbolic.min_byte=-128
+symbolic.min_char=0
+symbolic.max_int=100
+symbolic.max_long=100
+symbolic.max_short=32767
+symbolic.max_byte=127
+symbolic.max_char=65535
+symbolic.min_double=-100.0
+symbolic.max_double=100.0
+JavaPathfinder core system v8.0 (rev ) - (C) 2005-2014 United States Government. All rights reserved.
+
+
+====================================================== system under test
+instrumented.ISolutionV1ARDiff.main()
+
+====================================================== search started: 11/12/26 4:03 PM
+*************Summary***************
+PC is:constraint # = 2
+34: UnpArrayResult_5_SYMINT[0] <= CONST_0 &&
+25: Unp0_len_4_SYMINT[-1] < CONST_0
+34: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 3
+35: UnpArrayResult_5_SYMINT[5] = CONST_5 &&
+34: UnpArrayResult_5_SYMINT[5] > CONST_0 &&
+25: Unp0_len_4_SYMINT[-1] < CONST_0
+35: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 4
+36: UnpArrayResult_5_SYMINT[6] = CONST_6 &&
+35: UnpArrayResult_5_SYMINT[6] != CONST_5 &&
+34: UnpArrayResult_5_SYMINT[6] > CONST_0 &&
+25: Unp0_len_4_SYMINT[-1] < CONST_0
+36: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 5
+37: UnpArrayResult_5_SYMINT[7] = CONST_7 &&
+36: UnpArrayResult_5_SYMINT[7] != CONST_6 &&
+35: UnpArrayResult_5_SYMINT[7] != CONST_5 &&
+34: UnpArrayResult_5_SYMINT[7] > CONST_0 &&
+25: Unp0_len_4_SYMINT[-1] < CONST_0
+37: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 5
+37: UnpArrayResult_5_SYMINT[1] != CONST_7 &&
+36: UnpArrayResult_5_SYMINT[1] != CONST_6 &&
+35: UnpArrayResult_5_SYMINT[1] != CONST_5 &&
+34: UnpArrayResult_5_SYMINT[1] > CONST_0 &&
+25: Unp0_len_4_SYMINT[-1] < CONST_0
+38: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 2
+26: Unp0_len_4_SYMINT[0] <= CONST_0 &&
+25: Unp0_len_4_SYMINT[0] >= CONST_0
+31: Ret_0_SYMINT = CONST_1
+***********************************
+*************Summary***************
+PC is:constraint # = 4
+34: UnpArrayResult_5_SYMINT[0] <= CONST_0 &&
+27: Unp0_len_4_SYMINT[1] = CONST_1 &&
+26: Unp0_len_4_SYMINT[1] > CONST_0 &&
+25: Unp0_len_4_SYMINT[1] >= CONST_0
+34: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 5
+35: UnpArrayResult_5_SYMINT[5] = CONST_5 &&
+34: UnpArrayResult_5_SYMINT[5] > CONST_0 &&
+27: Unp0_len_4_SYMINT[1] = CONST_1 &&
+26: Unp0_len_4_SYMINT[1] > CONST_0 &&
+25: Unp0_len_4_SYMINT[1] >= CONST_0
+35: Ret_0_SYMINT = CONST_17
+***********************************
+*************Summary***************
+PC is:constraint # = 6
+36: UnpArrayResult_5_SYMINT[6] = CONST_6 &&
+35: UnpArrayResult_5_SYMINT[6] != CONST_5 &&
+34: UnpArrayResult_5_SYMINT[6] > CONST_0 &&
+27: Unp0_len_4_SYMINT[1] = CONST_1 &&
+26: Unp0_len_4_SYMINT[1] > CONST_0 &&
+25: Unp0_len_4_SYMINT[1] >= CONST_0
+36: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 7
+37: UnpArrayResult_5_SYMINT[7] = CONST_7 &&
+36: UnpArrayResult_5_SYMINT[7] != CONST_6 &&
+35: UnpArrayResult_5_SYMINT[7] != CONST_5 &&
+34: UnpArrayResult_5_SYMINT[7] > CONST_0 &&
+27: Unp0_len_4_SYMINT[1] = CONST_1 &&
+26: Unp0_len_4_SYMINT[1] > CONST_0 &&
+25: Unp0_len_4_SYMINT[1] >= CONST_0
+37: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 7
+37: UnpArrayResult_5_SYMINT[1] != CONST_7 &&
+36: UnpArrayResult_5_SYMINT[1] != CONST_6 &&
+35: UnpArrayResult_5_SYMINT[1] != CONST_5 &&
+34: UnpArrayResult_5_SYMINT[1] > CONST_0 &&
+27: Unp0_len_4_SYMINT[1] = CONST_1 &&
+26: Unp0_len_4_SYMINT[1] > CONST_0 &&
+25: Unp0_len_4_SYMINT[1] >= CONST_0
+38: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 4
+28: Unp0_len_4_SYMINT[2] = CONST_2 &&
+27: Unp0_len_4_SYMINT[2] != CONST_1 &&
+26: Unp0_len_4_SYMINT[2] > CONST_0 &&
+25: Unp0_len_4_SYMINT[2] >= CONST_0
+31: Ret_0_SYMINT = CONST_1
+***********************************
+*************Summary***************
+PC is:constraint # = 4
+28: Unp0_len_4_SYMINT[3] != CONST_2 &&
+27: Unp0_len_4_SYMINT[3] != CONST_1 &&
+26: Unp0_len_4_SYMINT[3] > CONST_0 &&
+25: Unp0_len_4_SYMINT[3] >= CONST_0
+31: Ret_0_SYMINT = CONST_1
+***********************************
+
+====================================================== Method Summaries
+Inputs: Unp0_0_1_SYMINT,Unp0_1_2_SYMINT,Unp0_2_3_SYMINT,Unp0_len_4_SYMINT,UnpArrayResult_5_SYMINT
+
+instrumented.ISolutionV1ARDiff.ardiffObserveObject_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),-1,0)  --> Return Value: 0
+instrumented.ISolutionV1ARDiff.ardiffObserveObject_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),-1,5)  --> Return Value: 0
+instrumented.ISolutionV1ARDiff.ardiffObserveObject_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),-1,6)  --> Return Value: 0
+instrumented.ISolutionV1ARDiff.ardiffObserveObject_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),-1,7)  --> Return Value: 0
+instrumented.ISolutionV1ARDiff.ardiffObserveObject_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),-1,1)  --> Return Value: 0
+instrumented.ISolutionV1ARDiff.ardiffObserveObject_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),0,-9223372036854775808(don't care))  --> Return Value: 1
+instrumented.ISolutionV1ARDiff.ardiffObserveObject_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),1,0)  --> Return Value: 0
+instrumented.ISolutionV1ARDiff.ardiffObserveObject_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),1,5)  --> Return Value: 17
+instrumented.ISolutionV1ARDiff.ardiffObserveObject_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),1,6)  --> Return Value: 0
+instrumented.ISolutionV1ARDiff.ardiffObserveObject_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),1,7)  --> Return Value: 0
+instrumented.ISolutionV1ARDiff.ardiffObserveObject_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),1,1)  --> Return Value: 0
+instrumented.ISolutionV1ARDiff.ardiffObserveObject_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),2,-9223372036854775808(don't care))  --> Return Value: 1
+instrumented.ISolutionV1ARDiff.ardiffObserveObject_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),3,-9223372036854775808(don't care))  --> Return Value: 1
+
+====================================================== Method Summaries (HTML)
+<h1>Test Cases Generated by Symbolic JavaPath Finder for instrumented.ISolutionV1ARDiff.ardiffObserveObject_sym (Path Coverage) </h1>
+<table border=1>
+<tr><td>Unp0_0_1_SYMINT</td><td>Unp0_1_2_SYMINT</td><td>Unp0_2_3_SYMINT</td><td>Unp0_len_4_SYMINT</td><td>UnpArrayResult_5_SYMINT</td><td>RETURN</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-1</td><td>0</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-1</td><td>5</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-1</td><td>6</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-1</td><td>7</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-1</td><td>1</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>0</td><td>-9223372036854775808(don't care)</td><td>Return Value: 1</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>1</td><td>0</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>1</td><td>5</td><td>Return Value: 17</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>1</td><td>6</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>1</td><td>7</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>1</td><td>1</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>2</td><td>-9223372036854775808(don't care)</td><td>Return Value: 1</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>3</td><td>-9223372036854775808(don't care)</td><td>Return Value: 1</td></tr>
+</table>
+
+====================================================== results
+no errors detected
+
+====================================================== statistics
+elapsed time:       00:00:00
+states:             new=26,visited=0,backtracked=26,end=13
+search:             maxDepth=0,constraints=0
+choice generators:  thread=1 (signal=0,lock=1,sharedRef=0,threadApi=0,reschedule=0), data=13
+heap:               new=355,released=141,maxLive=349,gcCycles=16
+instructions:       3390
+max memory:         243MB
+loaded code:        classes=61,methods=1283
+
+====================================================== search finished: 11/12/26 4:03 PM

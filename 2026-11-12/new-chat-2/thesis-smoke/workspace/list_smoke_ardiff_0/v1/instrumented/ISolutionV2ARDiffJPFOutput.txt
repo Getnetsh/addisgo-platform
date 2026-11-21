@@ -1,0 +1,660 @@
+symbolic.min_int=-100
+symbolic.min_long=-100
+symbolic.min_short=-32768
+symbolic.min_byte=-128
+symbolic.min_char=0
+symbolic.max_int=100
+symbolic.max_long=100
+symbolic.max_short=32767
+symbolic.max_byte=127
+symbolic.max_char=65535
+symbolic.min_double=-100.0
+symbolic.max_double=100.0
+JavaPathfinder core system v8.0 (rev ) - (C) 2005-2014 United States Government. All rights reserved.
+
+
+====================================================== system under test
+instrumented.ISolutionV2ARDiff.main()
+
+====================================================== search started: 11/12/26 4:11 PM
+*************Summary***************
+PC is:constraint # = 2
+38: UnpArrayResult_5_SYMINT[0] <= CONST_0 &&
+30: Unp0_len_4_SYMINT[-1] < CONST_0
+38: Ret_0_SYMINT = CONST_1
+***********************************
+*************Summary***************
+PC is:constraint # = 3
+39: UnpArrayResult_5_SYMINT[1] = CONST_1 &&
+38: UnpArrayResult_5_SYMINT[1] > CONST_0 &&
+30: Unp0_len_4_SYMINT[-1] < CONST_0
+39: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 4
+40: UnpArrayResult_5_SYMINT[2] = CONST_2 &&
+39: UnpArrayResult_5_SYMINT[2] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[2] > CONST_0 &&
+30: Unp0_len_4_SYMINT[-1] < CONST_0
+40: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 5
+41: UnpArrayResult_5_SYMINT[3] = CONST_3 &&
+40: UnpArrayResult_5_SYMINT[3] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[3] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[3] > CONST_0 &&
+30: Unp0_len_4_SYMINT[-1] < CONST_0
+41: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 6
+42: UnpArrayResult_5_SYMINT[4] = CONST_4 &&
+41: UnpArrayResult_5_SYMINT[4] != CONST_3 &&
+40: UnpArrayResult_5_SYMINT[4] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[4] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[4] > CONST_0 &&
+30: Unp0_len_4_SYMINT[-1] < CONST_0
+42: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 7
+43: UnpArrayResult_5_SYMINT[5] = CONST_5 &&
+42: UnpArrayResult_5_SYMINT[5] != CONST_4 &&
+41: UnpArrayResult_5_SYMINT[5] != CONST_3 &&
+40: UnpArrayResult_5_SYMINT[5] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[5] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[5] > CONST_0 &&
+30: Unp0_len_4_SYMINT[-1] < CONST_0
+43: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 8
+44: UnpArrayResult_5_SYMINT[6] = CONST_6 &&
+43: UnpArrayResult_5_SYMINT[6] != CONST_5 &&
+42: UnpArrayResult_5_SYMINT[6] != CONST_4 &&
+41: UnpArrayResult_5_SYMINT[6] != CONST_3 &&
+40: UnpArrayResult_5_SYMINT[6] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[6] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[6] > CONST_0 &&
+30: Unp0_len_4_SYMINT[-1] < CONST_0
+44: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 9
+45: UnpArrayResult_5_SYMINT[7] = CONST_7 &&
+44: UnpArrayResult_5_SYMINT[7] != CONST_6 &&
+43: UnpArrayResult_5_SYMINT[7] != CONST_5 &&
+42: UnpArrayResult_5_SYMINT[7] != CONST_4 &&
+41: UnpArrayResult_5_SYMINT[7] != CONST_3 &&
+40: UnpArrayResult_5_SYMINT[7] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[7] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[7] > CONST_0 &&
+30: Unp0_len_4_SYMINT[-1] < CONST_0
+45: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 9
+45: UnpArrayResult_5_SYMINT[8] != CONST_7 &&
+44: UnpArrayResult_5_SYMINT[8] != CONST_6 &&
+43: UnpArrayResult_5_SYMINT[8] != CONST_5 &&
+42: UnpArrayResult_5_SYMINT[8] != CONST_4 &&
+41: UnpArrayResult_5_SYMINT[8] != CONST_3 &&
+40: UnpArrayResult_5_SYMINT[8] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[8] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[8] > CONST_0 &&
+30: Unp0_len_4_SYMINT[-1] < CONST_0
+46: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 3
+38: UnpArrayResult_5_SYMINT[0] <= CONST_0 &&
+31: Unp0_len_4_SYMINT[0] <= CONST_0 &&
+30: Unp0_len_4_SYMINT[0] >= CONST_0
+38: Ret_0_SYMINT = CONST_1
+***********************************
+*************Summary***************
+PC is:constraint # = 4
+39: UnpArrayResult_5_SYMINT[1] = CONST_1 &&
+38: UnpArrayResult_5_SYMINT[1] > CONST_0 &&
+31: Unp0_len_4_SYMINT[0] <= CONST_0 &&
+30: Unp0_len_4_SYMINT[0] >= CONST_0
+39: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 5
+40: UnpArrayResult_5_SYMINT[2] = CONST_2 &&
+39: UnpArrayResult_5_SYMINT[2] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[2] > CONST_0 &&
+31: Unp0_len_4_SYMINT[0] <= CONST_0 &&
+30: Unp0_len_4_SYMINT[0] >= CONST_0
+40: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 6
+41: UnpArrayResult_5_SYMINT[3] = CONST_3 &&
+40: UnpArrayResult_5_SYMINT[3] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[3] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[3] > CONST_0 &&
+31: Unp0_len_4_SYMINT[0] <= CONST_0 &&
+30: Unp0_len_4_SYMINT[0] >= CONST_0
+41: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 7
+42: UnpArrayResult_5_SYMINT[4] = CONST_4 &&
+41: UnpArrayResult_5_SYMINT[4] != CONST_3 &&
+40: UnpArrayResult_5_SYMINT[4] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[4] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[4] > CONST_0 &&
+31: Unp0_len_4_SYMINT[0] <= CONST_0 &&
+30: Unp0_len_4_SYMINT[0] >= CONST_0
+42: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 8
+43: UnpArrayResult_5_SYMINT[5] = CONST_5 &&
+42: UnpArrayResult_5_SYMINT[5] != CONST_4 &&
+41: UnpArrayResult_5_SYMINT[5] != CONST_3 &&
+40: UnpArrayResult_5_SYMINT[5] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[5] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[5] > CONST_0 &&
+31: Unp0_len_4_SYMINT[0] <= CONST_0 &&
+30: Unp0_len_4_SYMINT[0] >= CONST_0
+43: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 9
+44: UnpArrayResult_5_SYMINT[6] = CONST_6 &&
+43: UnpArrayResult_5_SYMINT[6] != CONST_5 &&
+42: UnpArrayResult_5_SYMINT[6] != CONST_4 &&
+41: UnpArrayResult_5_SYMINT[6] != CONST_3 &&
+40: UnpArrayResult_5_SYMINT[6] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[6] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[6] > CONST_0 &&
+31: Unp0_len_4_SYMINT[0] <= CONST_0 &&
+30: Unp0_len_4_SYMINT[0] >= CONST_0
+44: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 10
+45: UnpArrayResult_5_SYMINT[7] = CONST_7 &&
+44: UnpArrayResult_5_SYMINT[7] != CONST_6 &&
+43: UnpArrayResult_5_SYMINT[7] != CONST_5 &&
+42: UnpArrayResult_5_SYMINT[7] != CONST_4 &&
+41: UnpArrayResult_5_SYMINT[7] != CONST_3 &&
+40: UnpArrayResult_5_SYMINT[7] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[7] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[7] > CONST_0 &&
+31: Unp0_len_4_SYMINT[0] <= CONST_0 &&
+30: Unp0_len_4_SYMINT[0] >= CONST_0
+45: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 10
+45: UnpArrayResult_5_SYMINT[8] != CONST_7 &&
+44: UnpArrayResult_5_SYMINT[8] != CONST_6 &&
+43: UnpArrayResult_5_SYMINT[8] != CONST_5 &&
+42: UnpArrayResult_5_SYMINT[8] != CONST_4 &&
+41: UnpArrayResult_5_SYMINT[8] != CONST_3 &&
+40: UnpArrayResult_5_SYMINT[8] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[8] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[8] > CONST_0 &&
+31: Unp0_len_4_SYMINT[0] <= CONST_0 &&
+30: Unp0_len_4_SYMINT[0] >= CONST_0
+46: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 4
+38: UnpArrayResult_5_SYMINT[0] <= CONST_0 &&
+32: Unp0_len_4_SYMINT[1] = CONST_1 &&
+31: Unp0_len_4_SYMINT[1] > CONST_0 &&
+30: Unp0_len_4_SYMINT[1] >= CONST_0
+38: Ret_0_SYMINT = CONST_2
+***********************************
+*************Summary***************
+PC is:constraint # = 5
+39: UnpArrayResult_5_SYMINT[1] = CONST_1 &&
+38: UnpArrayResult_5_SYMINT[1] > CONST_0 &&
+32: Unp0_len_4_SYMINT[1] = CONST_1 &&
+31: Unp0_len_4_SYMINT[1] > CONST_0 &&
+30: Unp0_len_4_SYMINT[1] >= CONST_0
+39: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 6
+40: UnpArrayResult_5_SYMINT[2] = CONST_2 &&
+39: UnpArrayResult_5_SYMINT[2] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[2] > CONST_0 &&
+32: Unp0_len_4_SYMINT[1] = CONST_1 &&
+31: Unp0_len_4_SYMINT[1] > CONST_0 &&
+30: Unp0_len_4_SYMINT[1] >= CONST_0
+40: Ret_0_SYMINT = Unp0_0_1_SYMINT[-9223372036854775808]
+***********************************
+*************Summary***************
+PC is:constraint # = 7
+41: UnpArrayResult_5_SYMINT[3] = CONST_3 &&
+40: UnpArrayResult_5_SYMINT[3] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[3] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[3] > CONST_0 &&
+32: Unp0_len_4_SYMINT[1] = CONST_1 &&
+31: Unp0_len_4_SYMINT[1] > CONST_0 &&
+30: Unp0_len_4_SYMINT[1] >= CONST_0
+41: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 8
+42: UnpArrayResult_5_SYMINT[4] = CONST_4 &&
+41: UnpArrayResult_5_SYMINT[4] != CONST_3 &&
+40: UnpArrayResult_5_SYMINT[4] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[4] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[4] > CONST_0 &&
+32: Unp0_len_4_SYMINT[1] = CONST_1 &&
+31: Unp0_len_4_SYMINT[1] > CONST_0 &&
+30: Unp0_len_4_SYMINT[1] >= CONST_0
+42: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 9
+43: UnpArrayResult_5_SYMINT[5] = CONST_5 &&
+42: UnpArrayResult_5_SYMINT[5] != CONST_4 &&
+41: UnpArrayResult_5_SYMINT[5] != CONST_3 &&
+40: UnpArrayResult_5_SYMINT[5] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[5] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[5] > CONST_0 &&
+32: Unp0_len_4_SYMINT[1] = CONST_1 &&
+31: Unp0_len_4_SYMINT[1] > CONST_0 &&
+30: Unp0_len_4_SYMINT[1] >= CONST_0
+43: Ret_0_SYMINT = Unp0_0_1_SYMINT[-9223372036854775808]
+***********************************
+*************Summary***************
+PC is:constraint # = 10
+44: UnpArrayResult_5_SYMINT[6] = CONST_6 &&
+43: UnpArrayResult_5_SYMINT[6] != CONST_5 &&
+42: UnpArrayResult_5_SYMINT[6] != CONST_4 &&
+41: UnpArrayResult_5_SYMINT[6] != CONST_3 &&
+40: UnpArrayResult_5_SYMINT[6] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[6] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[6] > CONST_0 &&
+32: Unp0_len_4_SYMINT[1] = CONST_1 &&
+31: Unp0_len_4_SYMINT[1] > CONST_0 &&
+30: Unp0_len_4_SYMINT[1] >= CONST_0
+44: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 11
+45: UnpArrayResult_5_SYMINT[7] = CONST_7 &&
+44: UnpArrayResult_5_SYMINT[7] != CONST_6 &&
+43: UnpArrayResult_5_SYMINT[7] != CONST_5 &&
+42: UnpArrayResult_5_SYMINT[7] != CONST_4 &&
+41: UnpArrayResult_5_SYMINT[7] != CONST_3 &&
+40: UnpArrayResult_5_SYMINT[7] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[7] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[7] > CONST_0 &&
+32: Unp0_len_4_SYMINT[1] = CONST_1 &&
+31: Unp0_len_4_SYMINT[1] > CONST_0 &&
+30: Unp0_len_4_SYMINT[1] >= CONST_0
+45: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 11
+45: UnpArrayResult_5_SYMINT[8] != CONST_7 &&
+44: UnpArrayResult_5_SYMINT[8] != CONST_6 &&
+43: UnpArrayResult_5_SYMINT[8] != CONST_5 &&
+42: UnpArrayResult_5_SYMINT[8] != CONST_4 &&
+41: UnpArrayResult_5_SYMINT[8] != CONST_3 &&
+40: UnpArrayResult_5_SYMINT[8] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[8] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[8] > CONST_0 &&
+32: Unp0_len_4_SYMINT[1] = CONST_1 &&
+31: Unp0_len_4_SYMINT[1] > CONST_0 &&
+30: Unp0_len_4_SYMINT[1] >= CONST_0
+46: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 5
+38: UnpArrayResult_5_SYMINT[0] <= CONST_0 &&
+33: Unp0_len_4_SYMINT[2] = CONST_2 &&
+32: Unp0_len_4_SYMINT[2] != CONST_1 &&
+31: Unp0_len_4_SYMINT[2] > CONST_0 &&
+30: Unp0_len_4_SYMINT[2] >= CONST_0
+38: Ret_0_SYMINT = CONST_3
+***********************************
+*************Summary***************
+PC is:constraint # = 6
+39: UnpArrayResult_5_SYMINT[1] = CONST_1 &&
+38: UnpArrayResult_5_SYMINT[1] > CONST_0 &&
+33: Unp0_len_4_SYMINT[2] = CONST_2 &&
+32: Unp0_len_4_SYMINT[2] != CONST_1 &&
+31: Unp0_len_4_SYMINT[2] > CONST_0 &&
+30: Unp0_len_4_SYMINT[2] >= CONST_0
+39: Ret_0_SYMINT = Unp0_1_2_SYMINT[-9223372036854775808]
+***********************************
+*************Summary***************
+PC is:constraint # = 7
+40: UnpArrayResult_5_SYMINT[2] = CONST_2 &&
+39: UnpArrayResult_5_SYMINT[2] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[2] > CONST_0 &&
+33: Unp0_len_4_SYMINT[2] = CONST_2 &&
+32: Unp0_len_4_SYMINT[2] != CONST_1 &&
+31: Unp0_len_4_SYMINT[2] > CONST_0 &&
+30: Unp0_len_4_SYMINT[2] >= CONST_0
+40: Ret_0_SYMINT = Unp0_0_1_SYMINT[-9223372036854775808]
+***********************************
+*************Summary***************
+PC is:constraint # = 8
+41: UnpArrayResult_5_SYMINT[3] = CONST_3 &&
+40: UnpArrayResult_5_SYMINT[3] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[3] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[3] > CONST_0 &&
+33: Unp0_len_4_SYMINT[2] = CONST_2 &&
+32: Unp0_len_4_SYMINT[2] != CONST_1 &&
+31: Unp0_len_4_SYMINT[2] > CONST_0 &&
+30: Unp0_len_4_SYMINT[2] >= CONST_0
+41: Ret_0_SYMINT = Unp0_1_2_SYMINT[-9223372036854775808]
+***********************************
+*************Summary***************
+PC is:constraint # = 9
+42: UnpArrayResult_5_SYMINT[4] = CONST_4 &&
+41: UnpArrayResult_5_SYMINT[4] != CONST_3 &&
+40: UnpArrayResult_5_SYMINT[4] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[4] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[4] > CONST_0 &&
+33: Unp0_len_4_SYMINT[2] = CONST_2 &&
+32: Unp0_len_4_SYMINT[2] != CONST_1 &&
+31: Unp0_len_4_SYMINT[2] > CONST_0 &&
+30: Unp0_len_4_SYMINT[2] >= CONST_0
+42: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 10
+43: UnpArrayResult_5_SYMINT[5] = CONST_5 &&
+42: UnpArrayResult_5_SYMINT[5] != CONST_4 &&
+41: UnpArrayResult_5_SYMINT[5] != CONST_3 &&
+40: UnpArrayResult_5_SYMINT[5] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[5] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[5] > CONST_0 &&
+33: Unp0_len_4_SYMINT[2] = CONST_2 &&
+32: Unp0_len_4_SYMINT[2] != CONST_1 &&
+31: Unp0_len_4_SYMINT[2] > CONST_0 &&
+30: Unp0_len_4_SYMINT[2] >= CONST_0
+43: Ret_0_SYMINT = Unp0_0_1_SYMINT[-9223372036854775808]
+***********************************
+*************Summary***************
+PC is:constraint # = 11
+44: UnpArrayResult_5_SYMINT[6] = CONST_6 &&
+43: UnpArrayResult_5_SYMINT[6] != CONST_5 &&
+42: UnpArrayResult_5_SYMINT[6] != CONST_4 &&
+41: UnpArrayResult_5_SYMINT[6] != CONST_3 &&
+40: UnpArrayResult_5_SYMINT[6] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[6] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[6] > CONST_0 &&
+33: Unp0_len_4_SYMINT[2] = CONST_2 &&
+32: Unp0_len_4_SYMINT[2] != CONST_1 &&
+31: Unp0_len_4_SYMINT[2] > CONST_0 &&
+30: Unp0_len_4_SYMINT[2] >= CONST_0
+44: Ret_0_SYMINT = Unp0_1_2_SYMINT[-9223372036854775808]
+***********************************
+*************Summary***************
+PC is:constraint # = 12
+45: UnpArrayResult_5_SYMINT[7] = CONST_7 &&
+44: UnpArrayResult_5_SYMINT[7] != CONST_6 &&
+43: UnpArrayResult_5_SYMINT[7] != CONST_5 &&
+42: UnpArrayResult_5_SYMINT[7] != CONST_4 &&
+41: UnpArrayResult_5_SYMINT[7] != CONST_3 &&
+40: UnpArrayResult_5_SYMINT[7] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[7] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[7] > CONST_0 &&
+33: Unp0_len_4_SYMINT[2] = CONST_2 &&
+32: Unp0_len_4_SYMINT[2] != CONST_1 &&
+31: Unp0_len_4_SYMINT[2] > CONST_0 &&
+30: Unp0_len_4_SYMINT[2] >= CONST_0
+45: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 12
+45: UnpArrayResult_5_SYMINT[8] != CONST_7 &&
+44: UnpArrayResult_5_SYMINT[8] != CONST_6 &&
+43: UnpArrayResult_5_SYMINT[8] != CONST_5 &&
+42: UnpArrayResult_5_SYMINT[8] != CONST_4 &&
+41: UnpArrayResult_5_SYMINT[8] != CONST_3 &&
+40: UnpArrayResult_5_SYMINT[8] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[8] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[8] > CONST_0 &&
+33: Unp0_len_4_SYMINT[2] = CONST_2 &&
+32: Unp0_len_4_SYMINT[2] != CONST_1 &&
+31: Unp0_len_4_SYMINT[2] > CONST_0 &&
+30: Unp0_len_4_SYMINT[2] >= CONST_0
+46: Ret_0_SYMINT = CONST_0
+***********************************
+*************Summary***************
+PC is:constraint # = 5
+38: UnpArrayResult_5_SYMINT[0] <= CONST_0 &&
+33: Unp0_len_4_SYMINT[3] != CONST_2 &&
+32: Unp0_len_4_SYMINT[3] != CONST_1 &&
+31: Unp0_len_4_SYMINT[3] > CONST_0 &&
+30: Unp0_len_4_SYMINT[3] >= CONST_0
+38: Ret_0_SYMINT = CONST_4
+***********************************
+*************Summary***************
+PC is:constraint # = 6
+39: UnpArrayResult_5_SYMINT[1] = CONST_1 &&
+38: UnpArrayResult_5_SYMINT[1] > CONST_0 &&
+33: Unp0_len_4_SYMINT[3] != CONST_2 &&
+32: Unp0_len_4_SYMINT[3] != CONST_1 &&
+31: Unp0_len_4_SYMINT[3] > CONST_0 &&
+30: Unp0_len_4_SYMINT[3] >= CONST_0
+39: Ret_0_SYMINT = Unp0_1_2_SYMINT[-9223372036854775808]
+***********************************
+*************Summary***************
+PC is:constraint # = 7
+40: UnpArrayResult_5_SYMINT[2] = CONST_2 &&
+39: UnpArrayResult_5_SYMINT[2] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[2] > CONST_0 &&
+33: Unp0_len_4_SYMINT[3] != CONST_2 &&
+32: Unp0_len_4_SYMINT[3] != CONST_1 &&
+31: Unp0_len_4_SYMINT[3] > CONST_0 &&
+30: Unp0_len_4_SYMINT[3] >= CONST_0
+40: Ret_0_SYMINT = Unp0_0_1_SYMINT[-9223372036854775808]
+***********************************
+*************Summary***************
+PC is:constraint # = 8
+41: UnpArrayResult_5_SYMINT[3] = CONST_3 &&
+40: UnpArrayResult_5_SYMINT[3] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[3] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[3] > CONST_0 &&
+33: Unp0_len_4_SYMINT[3] != CONST_2 &&
+32: Unp0_len_4_SYMINT[3] != CONST_1 &&
+31: Unp0_len_4_SYMINT[3] > CONST_0 &&
+30: Unp0_len_4_SYMINT[3] >= CONST_0
+41: Ret_0_SYMINT = Unp0_1_2_SYMINT[-9223372036854775808]
+***********************************
+*************Summary***************
+PC is:constraint # = 9
+42: UnpArrayResult_5_SYMINT[4] = CONST_4 &&
+41: UnpArrayResult_5_SYMINT[4] != CONST_3 &&
+40: UnpArrayResult_5_SYMINT[4] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[4] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[4] > CONST_0 &&
+33: Unp0_len_4_SYMINT[3] != CONST_2 &&
+32: Unp0_len_4_SYMINT[3] != CONST_1 &&
+31: Unp0_len_4_SYMINT[3] > CONST_0 &&
+30: Unp0_len_4_SYMINT[3] >= CONST_0
+42: Ret_0_SYMINT = Unp0_2_3_SYMINT[-9223372036854775808]
+***********************************
+*************Summary***************
+PC is:constraint # = 10
+43: UnpArrayResult_5_SYMINT[5] = CONST_5 &&
+42: UnpArrayResult_5_SYMINT[5] != CONST_4 &&
+41: UnpArrayResult_5_SYMINT[5] != CONST_3 &&
+40: UnpArrayResult_5_SYMINT[5] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[5] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[5] > CONST_0 &&
+33: Unp0_len_4_SYMINT[3] != CONST_2 &&
+32: Unp0_len_4_SYMINT[3] != CONST_1 &&
+31: Unp0_len_4_SYMINT[3] > CONST_0 &&
+30: Unp0_len_4_SYMINT[3] >= CONST_0
+43: Ret_0_SYMINT = Unp0_0_1_SYMINT[-9223372036854775808]
+***********************************
+*************Summary***************
+PC is:constraint # = 11
+44: UnpArrayResult_5_SYMINT[6] = CONST_6 &&
+43: UnpArrayResult_5_SYMINT[6] != CONST_5 &&
+42: UnpArrayResult_5_SYMINT[6] != CONST_4 &&
+41: UnpArrayResult_5_SYMINT[6] != CONST_3 &&
+40: UnpArrayResult_5_SYMINT[6] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[6] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[6] > CONST_0 &&
+33: Unp0_len_4_SYMINT[3] != CONST_2 &&
+32: Unp0_len_4_SYMINT[3] != CONST_1 &&
+31: Unp0_len_4_SYMINT[3] > CONST_0 &&
+30: Unp0_len_4_SYMINT[3] >= CONST_0
+44: Ret_0_SYMINT = Unp0_1_2_SYMINT[-9223372036854775808]
+***********************************
+*************Summary***************
+PC is:constraint # = 12
+45: UnpArrayResult_5_SYMINT[7] = CONST_7 &&
+44: UnpArrayResult_5_SYMINT[7] != CONST_6 &&
+43: UnpArrayResult_5_SYMINT[7] != CONST_5 &&
+42: UnpArrayResult_5_SYMINT[7] != CONST_4 &&
+41: UnpArrayResult_5_SYMINT[7] != CONST_3 &&
+40: UnpArrayResult_5_SYMINT[7] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[7] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[7] > CONST_0 &&
+33: Unp0_len_4_SYMINT[3] != CONST_2 &&
+32: Unp0_len_4_SYMINT[3] != CONST_1 &&
+31: Unp0_len_4_SYMINT[3] > CONST_0 &&
+30: Unp0_len_4_SYMINT[3] >= CONST_0
+45: Ret_0_SYMINT = Unp0_2_3_SYMINT[-9223372036854775808]
+***********************************
+*************Summary***************
+PC is:constraint # = 12
+45: UnpArrayResult_5_SYMINT[8] != CONST_7 &&
+44: UnpArrayResult_5_SYMINT[8] != CONST_6 &&
+43: UnpArrayResult_5_SYMINT[8] != CONST_5 &&
+42: UnpArrayResult_5_SYMINT[8] != CONST_4 &&
+41: UnpArrayResult_5_SYMINT[8] != CONST_3 &&
+40: UnpArrayResult_5_SYMINT[8] != CONST_2 &&
+39: UnpArrayResult_5_SYMINT[8] != CONST_1 &&
+38: UnpArrayResult_5_SYMINT[8] > CONST_0 &&
+33: Unp0_len_4_SYMINT[3] != CONST_2 &&
+32: Unp0_len_4_SYMINT[3] != CONST_1 &&
+31: Unp0_len_4_SYMINT[3] > CONST_0 &&
+30: Unp0_len_4_SYMINT[3] >= CONST_0
+46: Ret_0_SYMINT = CONST_0
+***********************************
+
+====================================================== Method Summaries
+Inputs: Unp0_0_1_SYMINT,Unp0_1_2_SYMINT,Unp0_2_3_SYMINT,Unp0_len_4_SYMINT,UnpArrayResult_5_SYMINT
+
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),-1,0)  --> Return Value: 1
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),-1,1)  --> Return Value: 0
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),-1,2)  --> Return Value: 0
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),-1,3)  --> Return Value: 0
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),-1,4)  --> Return Value: 0
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),-1,5)  --> Return Value: 0
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),-1,6)  --> Return Value: 0
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),-1,7)  --> Return Value: 0
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),-1,8)  --> Return Value: 0
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),0,0)  --> Return Value: 1
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),0,1)  --> Return Value: 0
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),0,2)  --> Return Value: 0
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),0,3)  --> Return Value: 0
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),0,4)  --> Return Value: 0
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),0,5)  --> Return Value: 0
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),0,6)  --> Return Value: 0
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),0,7)  --> Return Value: 0
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),0,8)  --> Return Value: 0
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),1,0)  --> Return Value: 2
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),1,1)  --> Return Value: 0
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),1,2)  --> Return Value: -9223372036854775808
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),1,3)  --> Return Value: 0
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),1,4)  --> Return Value: 0
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),1,5)  --> Return Value: -9223372036854775808
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),1,6)  --> Return Value: 0
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),1,7)  --> Return Value: 0
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),1,8)  --> Return Value: 0
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),2,0)  --> Return Value: 3
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),2,1)  --> Return Value: -9223372036854775808
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),2,2)  --> Return Value: -9223372036854775808
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),2,3)  --> Return Value: -9223372036854775808
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),2,4)  --> Return Value: 0
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),2,5)  --> Return Value: -9223372036854775808
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),2,6)  --> Return Value: -9223372036854775808
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),2,7)  --> Return Value: 0
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),2,8)  --> Return Value: 0
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),3,0)  --> Return Value: 4
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),3,1)  --> Return Value: -9223372036854775808
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),3,2)  --> Return Value: -9223372036854775808
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),3,3)  --> Return Value: -9223372036854775808
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),3,4)  --> Return Value: -9223372036854775808
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),3,5)  --> Return Value: -9223372036854775808
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),3,6)  --> Return Value: -9223372036854775808
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),3,7)  --> Return Value: -9223372036854775808
+instrumented.ISolutionV2ARDiff.ardiffObserveList_sym(-9223372036854775808(don't care),-9223372036854775808(don't care),-9223372036854775808(don't care),3,8)  --> Return Value: 0
+
+====================================================== Method Summaries (HTML)
+<h1>Test Cases Generated by Symbolic JavaPath Finder for instrumented.ISolutionV2ARDiff.ardiffObserveList_sym (Path Coverage) </h1>
+<table border=1>
+<tr><td>Unp0_0_1_SYMINT</td><td>Unp0_1_2_SYMINT</td><td>Unp0_2_3_SYMINT</td><td>Unp0_len_4_SYMINT</td><td>UnpArrayResult_5_SYMINT</td><td>RETURN</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-1</td><td>0</td><td>Return Value: 1</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-1</td><td>1</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-1</td><td>2</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-1</td><td>3</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-1</td><td>4</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-1</td><td>5</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-1</td><td>6</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-1</td><td>7</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-1</td><td>8</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>0</td><td>0</td><td>Return Value: 1</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>0</td><td>1</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>0</td><td>2</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>0</td><td>3</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>0</td><td>4</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>0</td><td>5</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>0</td><td>6</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>0</td><td>7</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>0</td><td>8</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>1</td><td>0</td><td>Return Value: 2</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>1</td><td>1</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>1</td><td>2</td><td>Return Value: -9223372036854775808</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>1</td><td>3</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>1</td><td>4</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>1</td><td>5</td><td>Return Value: -9223372036854775808</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>1</td><td>6</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>1</td><td>7</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>1</td><td>8</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>2</td><td>0</td><td>Return Value: 3</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>2</td><td>1</td><td>Return Value: -9223372036854775808</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>2</td><td>2</td><td>Return Value: -9223372036854775808</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>2</td><td>3</td><td>Return Value: -9223372036854775808</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>2</td><td>4</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>2</td><td>5</td><td>Return Value: -9223372036854775808</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>2</td><td>6</td><td>Return Value: -9223372036854775808</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>2</td><td>7</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>2</td><td>8</td><td>Return Value: 0</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>3</td><td>0</td><td>Return Value: 4</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>3</td><td>1</td><td>Return Value: -9223372036854775808</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>3</td><td>2</td><td>Return Value: -9223372036854775808</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>3</td><td>3</td><td>Return Value: -9223372036854775808</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>3</td><td>4</td><td>Return Value: -9223372036854775808</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>3</td><td>5</td><td>Return Value: -9223372036854775808</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>3</td><td>6</td><td>Return Value: -9223372036854775808</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>3</td><td>7</td><td>Return Value: -9223372036854775808</td></tr>
+<tr><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>-9223372036854775808(don't care)</td><td>3</td><td>8</td><td>Return Value: 0</td></tr>
+</table>
+
+====================================================== results
+no errors detected
+
+====================================================== statistics
+elapsed time:       00:00:01
+states:             new=90,visited=0,backtracked=90,end=45
+search:             maxDepth=1,constraints=0
+choice generators:  thread=1 (signal=0,lock=1,sharedRef=0,threadApi=0,reschedule=0), data=45
+heap:               new=474,released=547,maxLive=373,gcCycles=51
+instructions:       4949
+max memory:         243MB
+loaded code:        classes=67,methods=1418
+
+====================================================== search finished: 11/12/26 4:11 PM

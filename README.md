@@ -16,25 +16,58 @@ supabase       Database migrations and seed data
 
 Open separate PowerShell terminals for the services you need.
 
-### 1. Start the API
+### 1. Start local Supabase and phone sign-in
+
+Start Docker Desktop first, then run:
 
 ```powershell
 cd D:\Project-bus\addisgo-platform
-python.exe -m uvicorn app.main:app --app-dir apps\api --reload --port 8000
+npx --yes supabase@latest start
+```
+
+This project uses its own local Supabase ports (`55321` onwards), so it does
+not interfere with another local Supabase project. For the local test account,
+request a code for the configured test phone and enter `1234`. No SMS is sent.
+
+### 2. Start the API
+
+```powershell
+cd D:\Project-bus\addisgo-platform
+python.exe -m uvicorn app.main:app --app-dir apps\api --reload --host 0.0.0.0 --port 8000
 ```
 
 Open http://127.0.0.1:8000/docs to check that the API is running.
 
-### 2. Start the mobile app
+### 3. Start the mobile app on a phone
+
+Create `apps\mobile\.env` using your computer's active Wi-Fi IP address. The
+included `.env.example` shows the required values. Both the API and local
+Supabase URLs must use that IP address rather than `127.0.0.1` or `localhost`.
+For example:
+
+```text
+EXPO_PUBLIC_API_URL=http://YOUR_WIFI_IP:8000/api/v1
+EXPO_PUBLIC_SUPABASE_URL=http://YOUR_WIFI_IP:55321
+EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your_publishable_key
+```
+
+Then start Expo from the mobile folder:
 
 ```powershell
 cd D:\Project-bus\addisgo-platform\apps\mobile
-npx expo start --lan --clear --port 8081
+npx expo start --lan --clear --port 8087
 ```
 
-Install **Expo Go** on an Android phone, connect the phone and computer to the same Wi-Fi, then scan the newest QR code shown in the terminal. If Expo Go shows an older screen, fully close it before scanning again.
+Keep the API terminal running. After the server starts, install **Expo Go** on
+your phone and scan the newest QR code shown in the terminal. Your phone and
+computer must be on the same Wi-Fi network. Allow Windows Firewall access if
+Windows asks.
 
-### 3. Start the web app
+If the phone stays on the loading screen, stop any older Expo server, rerun the
+command above, and scan the newly displayed QR code in Expo Go. For local phone
+sign-in, request a code for the configured test account and enter `1234`.
+
+### 4. Start the web app
 
 ```powershell
 cd D:\Project-bus\addisgo-platform

@@ -1,0 +1,1 @@
+java -jar target\artifacts\Implementation_jar\Implementation.jar --path1 ..\benchmarks\array1d\sum\Eq\oldV.java --path2 ..\benchmarks\array1d\sum\Eq\newV.java --tool A --bound 3 --minint -10 --maxint 10

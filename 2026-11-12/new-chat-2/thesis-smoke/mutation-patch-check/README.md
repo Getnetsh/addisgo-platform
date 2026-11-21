@@ -1,0 +1,415 @@
+# LLM Code Equivalence Checking with ARDiff
+
+Master's thesis project. A large language model generates several candidate
+Java solutions for the same programming task; the candidates are grouped by
+**formal equivalence**, decided by the symbolic equivalence checker
+[ARDiff](https://github.com/resess/ARDiff), and candidates that disagree with
+the majority are repaired with the help of ARDiff's counterexamples.
+
+Every equivalence verdict in this project comes from ARDiff's symbolic
+execution and SMT solving. No testing is used to decide equivalence; random
+testing appears only as an independent check of ARDiff itself (see
+[Validation](#validation)).
+
+A substantial part of the work was making ARDiff **sound** on LLM-generated
+code: the original tool, applied to independently written programs, could
+report `EQUIVALENT` for programs that are not equivalent. The fixes are
+described in [Changes to ARDiff](#changes-to-ardiff-jpf-core-and-jpf-symbc).
+
+---
+
+## Contents
+
+- [How the pipeline works](#how-the-pipeline-works)
+- [Repository layout](#repository-layout)
+- [Requirements](#requirements)
+- [Setup](#setup)
+- [Running the pipeline](#running-the-pipeline)
+- [Output](#output)
+- [What a verdict means](#what-a-verdict-means)
+- [Changes to ARDiff, jpf-core and jpf-symbc](#changes-to-ardiff-jpf-core-and-jpf-symbc)
+- [Validation](#validation)
+- [Latest results](#latest-results)
+- [Known limitations](#known-limitations)
+- [Rebuilding ARDiff after source changes](#rebuilding-ardiff-after-source-changes)
+- [Credits](#credits)
+
+---
+
+## How the pipeline works
+
+```
+ benchmark task (Java method stub + examples)
+        │
+        ▼
+ 1. Generate      LLM writes N candidate programs (default N = 4)
+        │
+        ▼
+ 2. Normalize     strip comments/imports/main, brace control flow, desugar
+                  for-each over arrays, put the target method first, ...
+        │         (semantics-preserving source rewrites only)
+        ▼
+ 3. Compare       ARDiff checks every pair of candidates
+        │           EQUIVALENT / NOT EQUIVALENT / UNKNOWN (with a reason)
+        ▼
+ 4. Cluster       union-find over EQUIVALENT pairs → clusters, largest first
+        │
+        ▼
+ 5. Repair        each minority cluster is sent back to the LLM together with
+        │         ARDiff's counterexample and re-checked against the majority
+        │         (up to MAX_ITERATIONS = 3 rounds)
+        ▼
+ 6. Report        results JSON, per-pair ARDiff output, generated programs,
+                  HTML dashboard and thesis charts
+```
+
+Preconditions: for tasks whose parameters describe the arrays (for example
+`n == arr.length`), the relation is inferred from the task's own examples and
+passed to ARDiff, so equivalence is checked on valid inputs only
+(see [What a verdict means](#what-a-verdict-means)).
+
+---
+
+## Repository layout
+
+```
+run_pipeline.py          entry point: generate → cluster → repair → save
+config.py                provider/model, paths, timeouts, JDK location
+dashboard.py             HTML dashboard from a results file
+analyze_results.py       thesis charts (results/charts/*.png)
+
+pipeline/
+  task_loader.py         benchmark loading, target-method detection,
+                         precondition inference from task examples
+  llm_generator.py       candidate generation (Groq / OpenAI / Anthropic / Gemini)
+  ardiff_runner.py       source normalization, running ARDiff, parsing verdicts
+  cluster_builder.py     pairwise ARDiff checks and union-find clustering
+  feedback_loop.py       counterexample-guided repair of minority clusters
+  spec_tester.py, java_compiler.py   helpers (not used for verdicts)
+
+benchmark/
+  ardiff_benchmark_v2.jsonl   the benchmark used by the pipeline (66 tasks)
+  ...                         other benchmark versions
+
+results/
+  pipeline_results_<timestamp>.json   one file per pipeline run
+  programs/<task>/<timestamp>/        generated and final programs
+  ardiff_outputs/<task>/<timestamp>/  raw ARDiff output per pair
+  charts/, dashboard_*.html
+
+ARDiff/                  ARDiff (vendored from resess/ARDiff) with fixes
+  Implementation/src/main/java/        ARDiff sources
+  Implementation/target/artifacts/Implementation_jar/
+                                       Implementation.jar + dependency jars
+  Implementation/jpf-git/jpf-core      Java PathFinder core (with fixes)
+  Implementation/jpf-git/jpf-symbc     Symbolic PathFinder (with fixes)
+```
+
+---
+
+## Requirements
+
+- **Windows** (paths and the bundled Z3 native libraries are set up for Windows)
+- **JDK 8** (ARDiff and JPF require Java 8). Default location in `config.py`:
+  `C:\Program Files\Java\jdk1.8.0_202`, or set the `JAVA_HOME` environment variable.
+- **Python 3.10+** (developed with 3.12)
+- Python packages:
+
+  ```bash
+  pip install groq python-dotenv matplotlib numpy
+  ```
+
+  Optional, only for the other LLM providers: `openai`, `anthropic`,
+  `google-generativeai`.
+- An API key for the LLM provider (Groq by default).
+
+---
+
+## Setup
+
+1. Clone the repository:
+
+   ```bash
+   git clone https://github.com/Getnetsh/llm-equivalence-thesis.git
+   cd llm-equivalence-thesis
+   ```
+
+2. Create a file named `.env` in the project root with your API key. It is
+   listed in `.gitignore` and must never be committed:
+
+   ```
+   GROQ_API_KEY=your_key_here
+   ```
+
+   Other providers read `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`.
+
+3. Choose the provider in `config.py` (default):
+
+   ```python
+   ACTIVE_PROVIDER = "groq"      # model: openai/gpt-oss-120b
+   ```
+
+4. Make sure the JDK 8 path in `config.py` (`JAVA_HOME`) is correct.
+
+ARDiff is used as prebuilt jars from `ARDiff/Implementation/target/artifacts/`
+and `ARDiff/Implementation/jpf-git/*/build/`; no build step is needed to run
+the pipeline.
+
+---
+
+## Running the pipeline
+
+```bash
+python run_pipeline.py --limit 15          # first 15 benchmark tasks
+python run_pipeline.py                     # TASK_LIMIT from config.py
+python run_pipeline.py --tasks Java/6 Java/8
+python run_pipeline.py --limit 15 --n 4 --temp 0.5
+```
+
+| Option    | Meaning                                         | Default (config.py) |
+|-----------|-------------------------------------------------|---------------------|
+| `--limit` | number of benchmark tasks to run                | `TASK_LIMIT = 20`   |
+| `--tasks` | run specific task IDs instead                   | all                 |
+| `--n`     | candidate programs generated per task           | `LLM_N_PROGRAMS = 4`|
+| `--temp`  | LLM sampling temperature                        | `0.5`               |
+
+Runtime is dominated by ARDiff (a few seconds to 90 s per pair) and by the
+LLM provider's rate limits. On the Groq free tier a 15-task run takes roughly
+30–60 minutes; generation pauses automatically when a rate limit is hit.
+
+Dashboard and charts from the latest (or a given) results file:
+
+```bash
+python dashboard.py                                   # latest results file
+python dashboard.py results/pipeline_results_XXXX.json
+python analyze_results.py                             # charts → results/charts/
+python analyze_results.py --all                       # combine all runs
+```
+
+---
+
+## Output
+
+Each run writes `results/pipeline_results_<timestamp>.json`. Per task it
+records the generated programs, the clusters, every ARDiff pair verdict with
+its raw output and counterexample, the feedback-loop outcome, and the
+precondition used (if any). The console summary looks like:
+
+```
+Tasks completed:          15/15
+Total clusters:           19
+Clusters passing tests:   19
+Fixed by feedback loop:   4
+ARDiff pairs — equiv:     77
+ARDiff pairs — non-equiv: 6
+ARDiff pairs — unclear:   7
+```
+
+`unclear` counts pairs where ARDiff returned `UNKNOWN`; the reason is stored
+with each pair (for example a solver timeout or an unsupported operation).
+
+---
+
+## What a verdict means
+
+ARDiff performs **bounded** symbolic equivalence checking. A verdict always
+refers to the following input domain:
+
+| Aspect             | Bound                                                          |
+|--------------------|----------------------------------------------------------------|
+| integer inputs     | `[-100, 100]` (doubles `[-100.0, 100.0]`)                      |
+| 1D array inputs    | every length `0..3`, elements in the integer range             |
+| 2D array inputs    | fixed `2 x 2`                                                  |
+| arrays created with a symbolic size | sizes `0..4` (larger sizes → `UNKNOWN`)       |
+| loops              | JPF search depth 120 (deeper paths → `UNKNOWN`)                |
+| preconditions      | relations inferred from the task's examples, e.g. `n == arr.length`, `0 <= low < arr.length` |
+| integer overflow   | not modelled (integers are mathematical, as in JPF-symbc)      |
+
+- **EQUIVALENT**: both programs return the same result on every input of this
+  domain (that satisfies the precondition).
+- **NOT EQUIVALENT**: ARDiff found an input in the domain on which the results
+  differ (reported as a counterexample).
+- **UNKNOWN**: ARDiff could not decide; the reason is always given. ARDiff
+  never turns an incomplete analysis into a verdict.
+
+Preconditions are inferred only when a relation holds in every example of
+the task (at least two) **and** there is supporting evidence (varying array
+lengths or a size/index-like parameter name), so an unrelated small parameter
+is never restricted by accident.
+
+---
+
+## Changes to ARDiff, jpf-core and jpf-symbc
+
+ARDiff was designed for comparing two versions of the same program. Applied
+to independently written LLM candidates, the original tool reported
+`EQUIVALENT` for non-equivalent programs in several ways. All fixes follow one
+rule: **a verdict must be justified; otherwise the result is `UNKNOWN`.**
+
+### Soundness fixes (wrong `EQUIVALENT` verdicts)
+
+| Problem in the original tool | Fix | Where |
+|---|---|---|
+| Line alignment copied `return` statements and declarations from one program into the other, changing what was verified | inert placeholders (`{}`, default-initialised declarations); every padded line is tracked as own/foreign and the padded program must equal the original plus inert padding (including brace structure), otherwise the unpadded programs are compared | `ChangeExtractor.java` |
+| Missing summaries for both programs were reported as `EQUIVALENT` | reported as `UNKNOWN` | `SymbolicExecutionRunner.java` |
+| Uninterpreted-function abstraction dropped array writes, zeroed 2D tables, reduced strings to their length and lost loop-carried variables | a block is abstracted only if the abstraction is faithful; otherwise it stays concrete | `Instrumentation.java` |
+| Helper methods were treated as identical uninterpreted functions by name | only identical, total, side-effect-free helpers stay uninterpreted | `Instrumentation.java`, `DSE.java` |
+| Untranslatable path constraints were silently dropped | the summary is invalidated (`UNKNOWN`) | `SymbolicExecutionRunner.java` |
+| Java `/` and `%` encoded with SMT floor semantics (wrong for negative values) | exact Java truncation semantics | `SymParserSMTLib.java`, `ProblemZ3.java` |
+| Java `^` (XOR) translated as exponentiation | exact encoding (constant operand) or `UNKNOWN` | `SymParserSMTLib.java` |
+| Inputs matched by parameter name between the two programs | positional input names in a shared JPF wrapper | `Instrumentation.java` |
+| Paths cut by the JPF depth limit silently missing from summaries | depth-limit marker → `UNKNOWN` | `CustomSearch.java` (jpf-core) |
+| Equivalence query ranged over all integers while JPF explored `[-100, 100]` | query restricted to the explored domain | `SymbolicExecutionRunner.java` |
+| `LCMP` pushed the comparison result before the branch choice (path and constraints disagreed) | push after the choice | `LCMP.java` (jpf-symbc) |
+| Array-theory mode lost symbolic element values and emitted store terms the parser mistranslated | concrete-length arrays with exact index case-splits | `SymbolicExecutionRunner.java` |
+
+### Coverage improvements (fewer `UNKNOWN` / crashes)
+
+- Shifts `<<`, `>>`, `>>>` and bitwise `&`, `|`, `^` with a constant operand,
+  encoded exactly (`ProblemZ3.java`, `SymParserSMTLib.java`).
+- Symbolic array sizes (`new int[n + 1][m + 1]`) case-split into concrete sizes
+  (`SymbolicArraySize.java`, `NEWARRAY.java`, `MULTIANEWARRAY.java`).
+- Arrays of every length `0..3` instead of exactly 3; `boolean`/`String`
+  return types in the JPF wrapper.
+- Division/remainder by a symbolic divisor whose concrete placeholder is 0
+  no longer aborts the path (`IREM.java`, `LDIV.java`, `LREM.java`); missing
+  `%` case in `solution()`.
+- Enhanced for-loops, method-body replacement and misaligned GumTree edits no
+  longer crash: if alignment fails, the original programs are compared
+  without abstraction (`ChangeExtractor.java`, `CustomSerializer.java`).
+- Abstraction is restricted to loop-free code or whole loops, which removes
+  path explosions (e.g. binary search) (`Instrumentation.java`).
+- Syntactically identical programs are proven equivalent directly; programs
+  with different method signatures get an explicit `UNKNOWN` (`GradDiff.java`).
+- Preconditions (`--pre`) supported by `Runner.java` and the JPF wrapper.
+
+### Pipeline robustness
+
+- ARDiff timeouts kill the whole process tree (orphaned JPF processes used to
+  pile up and slow everything down).
+- Only time-bounded failures are retried, once.
+- Groq connection errors and server errors are retried with backoff.
+
+---
+
+## Validation
+
+Two independent checks were used while fixing ARDiff. Neither is part of the
+pipeline or influences any verdict.
+
+1. **Known-answer suite**: 27 small program pairs, one per bug class, with
+   known ground truth (equivalent and non-equivalent). The original ARDiff
+   answered 3 of the first 12 correctly and reported 5 non-equivalent pairs
+   as `EQUIVALENT`; the fixed version answers all 27 correctly.
+2. **Differential oracle**: both programs of every decided pair are executed
+   on 20,000 random inputs from the same domain and preconditions ARDiff
+   uses. An `EQUIVALENT` verdict is wrong if any input gives different
+   results; a `NOT EQUIVALENT` verdict is confirmed by a differing input.
+
+---
+
+## Latest results
+
+15-task run on the fixed toolchain
+(`results/pipeline_results_20261003_172055.json`):
+
+| Metric                                  | Value |
+|-----------------------------------------|-------|
+| tasks completed                         | 15 / 15 |
+| ARDiff pairs EQUIVALENT                 | 77 |
+| ARDiff pairs NOT EQUIVALENT             | 6 |
+| ARDiff pairs UNKNOWN                    | 7 |
+| decided verdicts confirmed by the oracle | 83 / 83 |
+| wrong verdicts found                    | 0 |
+
+The 7 `UNKNOWN` pairs: 4 solver timeouts on non-linear arithmetic (Java/14,
+`n % i` with a symbolic divisor) and 3 pairs where one candidate dropped a
+parameter required by the task (different method signatures).
+
+---
+
+## Known limitations
+
+- **Bounded checking**: see [What a verdict means](#what-a-verdict-means).
+  Programs that differ only outside the domain (for example on arrays longer
+  than 3 or on integer overflow) are reported `EQUIVALENT`.
+- **Non-linear integer arithmetic** (multiplication/division/modulo between
+  symbolic values) can exceed the 90 s timeout → `UNKNOWN`.
+- **Floating-point math** such as `Math.sqrt` is not supported → `UNKNOWN`.
+- **Bitwise operations on two symbolic operands** are not supported → `UNKNOWN`.
+- **Collections** (`List`, `Map`, `Set`) are modelled only by their size.
+- ARDiff and DSE compare `int[]` return values by nullness, length and ordered
+  element values, for lengths up to 4. The comparison uses concrete
+  symbolic execution of the method body and the existing bounded input model.
+  A reachable longer result yields `UNKNOWN`. Other array return types and
+  `void` remain unsupported.
+- For methods returning `int` or `int[]`, ARDiff and DSE also compare the
+  elements of caller-visible `int[]` arguments after normal completion.
+  The wrapper constructs distinct non-null input arrays within the existing
+  length bound (0 through 3 by default). Aliased arguments, object identity,
+  and mutations on exceptional exits are outside this observation model.
+
+---
+
+## Rebuilding ARDiff after source changes
+
+The pipeline runs the jars, so source changes must be compiled into them.
+From `ARDiff/Implementation` (JDK 8):
+
+```bash
+# ARDiff
+javac -encoding UTF-8 -d target/classes -cp "target/classes;target/artifacts/Implementation_jar/*" \
+      src/main/java/equiv/checking/SymbolicExecutionRunner.java      # changed files
+cd target/classes
+jar uf ../artifacts/Implementation_jar/Implementation.jar equiv/checking/SymbolicExecutionRunner*.class
+```
+
+```bash
+# jpf-symbc (from ARDiff/Implementation/jpf-git/jpf-symbc)
+javac -encoding UTF-8 -d build/main -cp "build/main;build/annotations;../jpf-core/build/*;lib/*" \
+      src/main/gov/nasa/jpf/symbc/numeric/solvers/ProblemZ3.java
+cd build/main
+jar uf ../jpf-symbc.jar gov/nasa/jpf/symbc/numeric/solvers/ProblemZ3*.class
+```
+
+jpf-core is rebuilt the same way into `jpf-git/jpf-core/build/jpf.jar`.
+Do not run two ARDiff processes at the same time: JPF compiles the
+instrumented classes into the shared `target/classes/instrumented` folder.
+
+---
+
+### Verifying bounded `int[]` returns and input mutations on Windows
+
+Run from the repository root in PowerShell after setting `JAVA_HOME` to JDK 8.
+
+```powershell
+Push-Location ARDiff/Implementation
+try {
+    & "$env:JAVA_HOME/bin/javac.exe" -encoding UTF-8 -d target/classes `
+        -cp 'target/artifacts/Implementation_jar/*;target/classes' `
+        src/main/java/DSE/DSE.java `
+        src/main/java/equiv/checking/DefUseExtractor.java `
+        src/main/java/equiv/checking/Instrumentation.java `
+        src/main/java/equiv/checking/SymbolicExecutionRunner.java
+    if ($LASTEXITCODE -ne 0) { throw 'ARDiff compilation failed' }
+    & "$env:JAVA_HOME/bin/jar.exe" uf target/artifacts/Implementation_jar/Implementation.jar `
+        -C target/classes DSE/DSE.class `
+        -C target/classes equiv/checking/DefUseExtractor.class `
+        -C target/classes equiv/checking/Instrumentation.class `
+        -C target/classes equiv/checking/SymbolicExecutionRunner.class `
+        -C target/classes 'equiv/checking/SymbolicExecutionRunner$SMTSummary.class'
+    if ($LASTEXITCODE -ne 0) { throw 'ARDiff jar update failed' }
+} finally {
+    Pop-Location
+}
+python -m unittest discover -s tests -p 'test_ardiff_int_array*.py' -v
+```
+
+## Credits
+
+- **ARDiff**: S. Badihi, F. Akinotcho, Y. Li, J. Rubin. *ARDiff: Scaling
+  Program Equivalence Checking via Iterative Abstraction and Refinement of
+  Common Code.* ESEC/FSE 2020. Source: <https://github.com/resess/ARDiff>
+  (MIT license, see `ARDiff/LICENSE`).
+- **Java PathFinder** and **Symbolic PathFinder** (NASA), **GumTree**,
+  **JavaParser**, **Z3** (Microsoft Research), used through ARDiff.

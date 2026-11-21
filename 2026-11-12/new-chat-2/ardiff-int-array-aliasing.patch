@@ -1,0 +1,134 @@
+--- a/README.md
++++ b/README.md
+@@ -345,9 +345,11 @@
+   `void` remain unsupported.
+ - For methods returning `int` or `int[]`, ARDiff and DSE also compare the
+   elements of caller-visible `int[]` arguments after normal completion.
+-  The wrapper constructs distinct non-null input arrays within the existing
+-  length bound (0 through 3 by default). Aliased arguments, object identity,
+-  and mutations on exceptional exits are outside this observation model.
++  The wrapper constructs non-null input arrays within the existing length
++  bound (0 through 3 by default). It explores both distinct references and
++  a shared reference for the first two `int[]` arguments. Additional array
++  arguments use distinct references. Return-object identity and mutations
++  on exceptional exits are outside this observation model.
+ 
+ ---
+ 
+--- a/pipeline/ardiff_runner.py
++++ b/pipeline/ardiff_runner.py
+@@ -674,6 +674,9 @@
+         name = re.sub(r'(?<!\w)_localArr(?!\w)', 'arr', name)  # undo _rename_local_arr
+         if typ == 'int[]':
+             array_names.append(name)
++            if len(array_names) == 2 and (values.get('UnpArrayAlias') or 0) > 0:
++                parts.append(f"{name} = {array_names[0]} (same array)")
++                continue
+         if typ.endswith('[][]'):
+             rows = [[fmt(values.get(f'Unp{i}_{r}_{c}'), typ) for c in range(2)] for r in range(2)]
+             parts.append(f"{name} = {{{', '.join('{' + ', '.join(r) + '}' for r in rows)}}}")
+--- a/tests/test_ardiff_int_array_mutations.py
++++ b/tests/test_ardiff_int_array_mutations.py
+@@ -56,8 +56,42 @@
+             "if (second.length > 0) { second[0] = 17; }\nreturn new int[0];",
+             "return new int[0];", False, "int[] first, int[] second", "int[]",
+         )
+-        self.assertEqual(result["counterexample_first_behaviour"],
+-                         "leaves input array second with value 17 at index 0")
++        observed_name = r"(?:first|second)" if "second = first (same array)" in result["counterexample_input"] else "second"
++        self.assertRegex(result["counterexample_first_behaviour"],
++                         rf"^leaves input array {observed_name} with value 17 at index 0$")
++
++    def test_alias_only_difference_replays_on_java(self):
++        first = (
++            "if (a.length == 0 || b.length == 0) { return 0; }\n"
++            "a[0] = 17;\nreturn b[0];"
++        )
++        second = (
++            "if (a.length == 0 || b.length == 0) { return 0; }\n"
++            "int saved = b[0];\na[0] = 17;\nreturn saved;"
++        )
++        result = self.compare(first, second, False, "int[] a, int[] b")
++        witness = re.fullmatch(r"a = (\{[-\d, ]+\}), b = a \(same array\)",
++                               result["counterexample_input"])
++        self.assertIsNotNone(witness, result["counterexample_input"])
++
++        with tempfile.TemporaryDirectory(dir=WORKSPACE_DIR) as directory:
++            path = Path(directory) / "Replay.java"
++            path.write_text(
++                "public class Replay {\n"
++                f"static int first(int[] a, int[] b) {{ {first} }}\n"
++                f"static int second(int[] a, int[] b) {{ {second} }}\n"
++                "public static void main(String[] args) {\n"
++                f"    int[] input = {witness.group(1)};\n"
++                "    int[] a = input.clone(), b = input.clone();\n"
++                "    if (first(a, a) == second(b, b)) throw new AssertionError();\n"
++                "    a = input.clone(); b = input.clone();\n"
++                "    int[] c = a.clone(), d = b.clone();\n"
++                "    if (first(a, b) != second(c, d) || !java.util.Arrays.equals(a, c)"
++                " || !java.util.Arrays.equals(b, d)) throw new AssertionError();\n"
++                "}\n}\n", encoding="utf-8",
++            )
++            subprocess.run([JAVAC_PATH, str(path)], check=True, timeout=30)
++            subprocess.run([JAVA_PATH, "-cp", directory, "Replay"], check=True, timeout=15)
+ 
+ 
+ if __name__ == "__main__":
+--- a/ARDiff/Implementation/src/main/java/DSE/DSE.java
++++ b/ARDiff/Implementation/src/main/java/DSE/DSE.java
+@@ -318,8 +318,10 @@
+                     expandedParamCount += 1;
+                 }
+             }
+-            if (projectsState) expandedParamCount++;  // return value or post-call array selector
+-            else if (expandedParamCount == 0) expandedParamCount = 1;  // wrapper's unused input
++            if (projectsState) {
++                expandedParamCount++;  // return value or post-call array selector
++                if (observedArrayCount >= 2) expandedParamCount++;  // shared-reference selector
++            } else if (expandedParamCount == 0) expandedParamCount = 1;  // wrapper's unused input
+             String jpfMethod = instrument.getJpfTargetMethod() != null ? instrument.getJpfTargetMethod() : method2.name;
+             SymbolicExecutionRunner symbEx = new SymbolicExecutionRunner( path,instrument.packageName(),v1ClassName+toolName,v2ClassName+toolName, jpfMethod, expandedParamCount,this.bound, this.timeout, this.SMTSolver, minInt, maxInt, minDouble, maxDouble, minLong, maxLong,parseFromSMTLib,Z3_TERMINAL);
+             String secondReturnDescriptor = org.objectweb.asm.Type.getReturnType(method2.desc).getDescriptor();
+--- a/ARDiff/Implementation/src/main/java/equiv/checking/Instrumentation.java
++++ b/ARDiff/Implementation/src/main/java/equiv/checking/Instrumentation.java
+@@ -794,6 +794,11 @@
+                 String sel = in + "_len";
+                 wp.append("int ").append(sel).append(',');
+                 ab.append(pt).append(' ').append(in).append(";\n");
++                boolean canShareFirstArray = "int[]".equals(pt) && observedArrays.size() == 2;
++                if (canShareFirstArray) {
++                    ab.append("if (UnpArrayAlias > 0) ").append(in).append(" = ")
++                      .append(observedArrays.get(0)).append("; else {\n");
++                }
+                 for (int len = 0; len <= array1DLen; len++) {
+                     StringBuilder elems = new StringBuilder();
+                     for (int k = 0; k < len; k++) elems.append(k > 0 ? "," : "").append(in).append('_').append(k);
+@@ -802,6 +807,7 @@
+                             : "else if (" + sel + " == " + len + ") ";
+                     ab.append(guard).append(in).append(" = new ").append(et).append("[]{").append(elems).append("};\n");
+                 }
++                if (canShareFirstArray) ab.append("}\n");
+                 ca.append(in).append(',');
+             } else {
+                 // Collections are modelled by their size: rewriteCollectionParams
+@@ -818,6 +824,7 @@
+         if (projectsState) {
+             if (wp.length() > 0) wp.append(',');
+             wp.append("int UnpArrayResult");
++            if (observedArrays.size() >= 2) wp.append(",int UnpArrayAlias");
+         } else if (methodParams.length == 0) {
+             wp.append("int Unp_unused");
+         }
+@@ -889,9 +896,10 @@
+             } else { mainProcedure += valueBasedOnType(paramType) + ","; }
+         }
+         numParameters = methodParams.length;
+-        if (projectsState)
++        if (projectsState) {
+             mainProcedure += "0";  // return value or post-call array projection selector
+-        else if (methodParams != null && methodParams.length > 0)
++            if (observedArrays.size() >= 2) mainProcedure += ",0";  // shared-reference selector
++        } else if (methodParams != null && methodParams.length > 0)
+             mainProcedure = mainProcedure.substring(0, mainProcedure.length() - 1);
+         else
+             mainProcedure += "0";  // the wrapper's unused symbolic input

@@ -1,0 +1,203 @@
+--- a/ARDiff/Implementation/src/main/java/DSE/DSE.java
++++ b/ARDiff/Implementation/src/main/java/DSE/DSE.java
+@@ -330,9 +330,10 @@
+                 return symbEx.unsupportedComparison("JPF-symbc: target methods have different return types");
+             }
+             int lastSelector = Instrumentation.MAX_INT_ARRAY_RETURN_LENGTH + observedArrayCount * array1DLen;
+-            if (projectsState && (!parseFromSMTLib || minInt > 0 || maxInt < lastSelector)) {
++            int firstSelector = observedArrayCount > 0 ? -1 : 0;
++            if (projectsState && (!parseFromSMTLib || minInt > firstSelector || maxInt < lastSelector)) {
+                 return symbEx.unsupportedComparison("JPF-symbc: array observation requires SMT-LIB and "
+-                        + "an integer domain covering 0.." + lastSelector);
++                        + "an integer domain covering " + firstSelector + ".." + lastSelector);
+             }
+             symbEx.creatingJpfFiles();
+             symbEx.runningJavaPathFinder();
+--- a/ARDiff/Implementation/src/main/java/equiv/checking/Instrumentation.java
++++ b/ARDiff/Implementation/src/main/java/equiv/checking/Instrumentation.java
+@@ -794,15 +794,17 @@
+                 String sel = in + "_len";
+                 wp.append("int ").append(sel).append(',');
+                 ab.append(pt).append(' ').append(in).append(";\n");
+-                boolean canShareFirstArray = "int[]".equals(pt) && observedArrays.size() == 2;
++                boolean nullableArray = observesMutations && "int[]".equals(pt) && array1DLen > 0;
++                boolean canShareFirstArray = nullableArray && observedArrays.size() == 2;
+                 if (canShareFirstArray) {
+                     ab.append("if (UnpArrayAlias > 0) ").append(in).append(" = ")
+                       .append(observedArrays.get(0)).append("; else {\n");
+                 }
++                if (nullableArray) ab.append("if (").append(sel).append(" < 0) ").append(in).append(" = null;\n");
+                 for (int len = 0; len <= array1DLen; len++) {
+                     StringBuilder elems = new StringBuilder();
+                     for (int k = 0; k < len; k++) elems.append(k > 0 ? "," : "").append(in).append('_').append(k);
+-                    String guard = len == 0 ? "if (" + sel + " <= 0) "
++                    String guard = len == 0 ? (nullableArray ? "else if (" : "if (") + sel + " <= 0) "
+                             : len == array1DLen ? "else "
+                             : "else if (" + sel + " == " + len + ") ";
+                     ab.append(guard).append(in).append(" = new ").append(et).append("[]{").append(elems).append("};\n");
+@@ -832,8 +834,14 @@
+         boolean isVoid = "void".equals(targetReturnType);
+         if (precondition != null) {
+             String guard = precondition.replaceAll("\\bp(\\d+)\\b", "Unp$1");
+-            ab.append("if (!(").append(guard).append(")) return")
+-              .append(isVoid ? "" : projectsIntArray ? " 0" : " " + valueBasedOnType(targetReturnType)).append(";\n");
++            String defaultReturn = isVoid ? "" : projectsIntArray ? " 0" : " " + valueBasedOnType(targetReturnType);
++            if (!observedArrays.isEmpty()) ab.append("try {\n");
++            ab.append("if (!(").append(guard).append(")) return").append(defaultReturn).append(";\n");
++            if (!observedArrays.isEmpty()) {
++                // A partial precondition is false where a nullable argument makes it undefined.
++                ab.append("} catch (NullPointerException ardiffUndefinedPrecondition) { return")
++                  .append(defaultReturn).append("; }\n");
++            }
+         }
+         String wrapperReturnType = targetReturnType;
+         String wrapperBody = isVoid ? call : "return " + call;
+@@ -864,7 +872,8 @@
+             for (String array : observedArrays) {
+                 for (int index = 0; index < array1DLen; index++) {
+                     ab.append("if (UnpArrayResult == ").append(selector++)
+-                      .append(") return ").append(array).append(".length > ").append(index)
++                      .append(") return ").append(array).append(" != null && ")
++                      .append(array).append(".length > ").append(index)
+                       .append(" ? ").append(array).append('[').append(index).append("] : 0;\n");
+                 }
+             }
+--- a/pipeline/ardiff_runner.py
++++ b/pipeline/ardiff_runner.py
+@@ -670,12 +670,20 @@
+     parts = []
+     array_names = []
+     parameters = _target_parameters(java_code)
++    signature = _TARGET_SIGNATURE.search(java_code)
++    return_type = re.sub(r'\s+', '', signature.group(1)) if signature else None
++    nullable_arrays = return_type in ('int', 'int[]')
++    first_array_is_null = False
+     for i, (typ, name) in enumerate(parameters):
+         name = re.sub(r'(?<!\w)_localArr(?!\w)', 'arr', name)  # undo _rename_local_arr
+         if typ == 'int[]':
+             array_names.append(name)
+             if len(array_names) == 2 and (values.get('UnpArrayAlias') or 0) > 0:
+-                parts.append(f"{name} = {array_names[0]} (same array)")
++                parts.append(f"{name} = null" if first_array_is_null else f"{name} = {array_names[0]} (same array)")
++                continue
++            if nullable_arrays and (values.get(f'Unp{i}_len') or 0) < 0:
++                first_array_is_null = len(array_names) == 1
++                parts.append(f"{name} = null")
+                 continue
+         if typ.endswith('[][]'):
+             rows = [[fmt(values.get(f'Unp{i}_{r}_{c}'), typ) for c in range(2)] for r in range(2)]
+@@ -694,8 +702,6 @@
+         behaviour = f"throws {_EXCEPTION_NAMES.get(int(exc), 'an exception')}"
+     elif 'UnpArrayResult' in values and 'Ret' in values:
+         selector, projected_value = int(values['UnpArrayResult']), int(values['Ret'])
+-        signature = _TARGET_SIGNATURE.search(java_code)
+-        return_type = re.sub(r'\s+', '', signature.group(1)) if signature else None
+         if selector >= _FIRST_MUTATION_SELECTOR:
+             array_slot, index = divmod(selector - _FIRST_MUTATION_SELECTOR, _INPUT_ARRAY_LENGTH)
+             behaviour = (f'leaves input array {array_names[array_slot]} with value '
+--- a/README.md
++++ b/README.md
+@@ -345,11 +345,12 @@
+   `void` remain unsupported.
+ - For methods returning `int` or `int[]`, ARDiff and DSE also compare the
+   elements of caller-visible `int[]` arguments after normal completion.
+-  The wrapper constructs non-null input arrays within the existing length
+-  bound (0 through 3 by default). It explores both distinct references and
+-  a shared reference for the first two `int[]` arguments. Additional array
+-  arguments use distinct references. Return-object identity and mutations
+-  on exceptional exits are outside this observation model.
++  The wrapper explores null and non-null `int[]` inputs within the existing
++  length bound (0 through 3 by default). It explores both distinct arrays
++  and a shared array for the first two `int[]` arguments. Additional non-null
++  array arguments use distinct references. A precondition that dereferences
++  null is treated as false. Return-object identity and mutations on
++  exceptional exits are outside this observation model.
+ 
+ ---
+ 
+--- a/tests/test_ardiff_int_array_mutations.py
++++ b/tests/test_ardiff_int_array_mutations.py
+@@ -10,18 +10,19 @@
+ 
+ 
+ class IntArrayMutationTests(unittest.TestCase):
+-    def compare(self, first, second, expected, params="int[] arr", return_type="int"):
++    def compare(self, first, second, expected, params="int[] arr", return_type="int", precondition=None):
+         def source(body):
+             return f"class Solution {{\npublic {return_type} snippet({params}) {{\n{body}\n}}\n}}"
+ 
+         task_id = f"int_array_mutation_{self._testMethodName}"
+         self.addCleanup(cleanup_ardiff_workspace, task_id)
+-        result = run_ardiff(source(first), source(second), task_id, 0, target_method="snippet")
++        result = run_ardiff(source(first), source(second), task_id, 0, target_method="snippet",
++                            precondition=precondition)
+         self.assertIs(result["equivalent"], expected, result.get("raw_output"))
+         return result
+ 
+     def test_equal_returns_with_different_mutations(self):
+-        result = self.compare("if (arr.length > 0) { arr[0] = 17; }\nreturn 0;",
++        result = self.compare("if (arr != null && arr.length > 0) { arr[0] = 17; }\nreturn 0;",
+                               "return 0;", False)
+         behaviour = result["counterexample_first_behaviour"]
+         self.assertRegex(behaviour, r"leaves input array \w+ with value 17 at index 0")
+@@ -31,7 +32,7 @@
+             path = Path(directory) / "Replay.java"
+             path.write_text(
+                 "public class Replay {\n"
+-                "  static int first(int[] arr) { if (arr.length > 0) { arr[0] = 17; } return 0; }\n"
++                "  static int first(int[] arr) { if (arr != null && arr.length > 0) { arr[0] = 17; } return 0; }\n"
+                 "  static int second(int[] arr) { return 0; }\n"
+                 f"  public static void main(String[] args) {{ int[] first = {witness.group(1)};\n"
+                 "    int[] second = first.clone();\n"
+@@ -43,6 +44,42 @@
+             subprocess.run([JAVAC_PATH, str(path)], check=True, timeout=30)
+             subprocess.run([JAVA_PATH, "-cp", directory, "Replay"], check=True, timeout=15)
+ 
++    def test_null_input_differs_from_empty_input(self):
++        result = self.compare("return arr == null ? 1 : 0;", "return 0;", False)
++        self.assertEqual(result["counterexample_input"], "arr = null")
++        self.assertEqual(result["counterexample_first_behaviour"], "returns 1")
++
++    def test_null_exception_counterexample_replays_on_java(self):
++        first = "return arr.length;"
++        second = "return arr == null ? 0 : arr.length;"
++        result = self.compare(first, second, False)
++        self.assertEqual(result["counterexample_input"], "arr = null")
++        self.assertIn("NullPointerException", result["counterexample_first_behaviour"])
++        with tempfile.TemporaryDirectory(dir=WORKSPACE_DIR) as directory:
++            path = Path(directory) / "Replay.java"
++            path.write_text(
++                "public class Replay {\n"
++                f"static int first(int[] arr) {{ {first} }}\n"
++                f"static int second(int[] arr) {{ {second} }}\n"
++                "public static void main(String[] args) {\n"
++                "    if (second(null) != 0 || first(new int[0]) != second(new int[0]))"
++                " throw new AssertionError();\n"
++                "    try { first(null); throw new AssertionError(); }"
++                " catch (NullPointerException expected) {}\n"
++                "}\n}\n", encoding="utf-8",
++            )
++            subprocess.run([JAVAC_PATH, str(path)], check=True, timeout=30)
++            subprocess.run([JAVA_PATH, "-cp", directory, "Replay"], check=True, timeout=15)
++
++    def test_length_precondition_excludes_null(self):
++        self.compare("return arr.length;", "return arr == null ? 0 : arr.length;",
++                     True, precondition="p0.length >= 0")
++
++    def test_two_null_arguments_are_reported_as_null(self):
++        result = self.compare("return a == null && b == null ? 1 : 0;", "return 0;",
++                              False, "int[] a, int[] b")
++        self.assertEqual(result["counterexample_input"], "a = null, b = null")
++
+     def test_parameter_reassignment_is_local(self):
+         self.compare("arr = new int[]{17};\nreturn 0;",
+                      "return 0;", True)
+@@ -53,7 +90,7 @@
+ 
+     def test_mutation_of_second_input_with_array_return(self):
+         result = self.compare(
+-            "if (second.length > 0) { second[0] = 17; }\nreturn new int[0];",
++            "if (second != null && second.length > 0) { second[0] = 17; }\nreturn new int[0];",
+             "return new int[0];", False, "int[] first, int[] second", "int[]",
+         )
+         observed_name = r"(?:first|second)" if "second = first (same array)" in result["counterexample_input"] else "second"

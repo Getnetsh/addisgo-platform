@@ -1,4 +1,8 @@
 const apiUrl = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "");
+const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL?.replace(/\/$/, "");
+const supabasePublishableKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+
+import type { AppNotification, LiveTripTracking, Ticket } from "./types";
 
 type ApiTrip = {
   id: string;
@@ -29,11 +33,65 @@ export type RemoteTrip = {
   service: "city" | "long";
 };
 
+export type RiderProfile = {
+  full_name: string | null;
+  emergency_name: string | null;
+  emergency_phone: string | null;
+  preferred_language: "English" | "Amharic";
+  trip_alerts: boolean;
+  payment_alerts: boolean;
+  service_alerts: boolean;
+  avatar_url?: string | null;
+};
+
+type ApiBooking = {
+  id: string;
+  booking_reference: string;
+  seat_number: string;
+  total_amount: number;
+  status: "confirmed" | "cancelled";
+  created_at: string;
+  trips?: ApiTrip & { routes?: ApiTrip["route"] };
+};
+
+type ApiNotification = {
+  id: string;
+  title: string;
+  body: string;
+  created_at: string;
+  read_at: string | null;
+  kind: string;
+};
+
+type ApiTracking = {
+  trip?: {
+    journey_status?: LiveTripTracking["journeyStatus"];
+    live_location_label?: string | null;
+    eta_minutes?: number | null;
+    progress_percent?: number | null;
+    tracking_updated_at?: string | null;
+  };
+};
+
 function requireApiUrl(): string {
   if (!apiUrl) {
     throw new Error("API URL is not configured.");
   }
   return apiUrl;
+}
+
+function requireSupabase(): { url: string; key: string } {
+  if (!supabaseUrl || !supabasePublishableKey) throw new Error("Supabase sign-in is not configured.");
+  return { url: supabaseUrl, key: supabasePublishableKey };
+}
+
+async function errorMessage(response: Response, fallback: string): Promise<string> {
+  const body = await response.json().catch(() => ({}));
+  return body.detail ?? body.msg ?? body.message ?? fallback;
+}
+
+function authorizedHeaders(accessToken: string): HeadersInit {
+  return { Authorization: `Bearer ${accessToken}` };
 }
 
 function formatTime(value: string): string {
@@ -81,33 +139,44 @@ export async function loadTrips(): Promise<RemoteTrip[]> {
   });
 }
 
-export async function createDemoSession(
-  phone: string,
-): Promise<{ user_id: string; phone: string }> {
-  const response = await fetch(`${requireApiUrl()}/demo/session`, {
+export async function requestPhoneOtp(phone: string): Promise<void> {
+  const { url, key } = requireSupabase();
+  const response = await fetch(`${url}/auth/v1/otp`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ phone }),
+    headers: { "Content-Type": "application/json", apikey: key },
+    body: JSON.stringify({ phone, create_user: true }),
   });
-  if (!response.ok)
-    throw new Error(
-      (await response.json()).detail ?? "Sign-in is unavailable.",
-    );
-  return response.json();
+  if (!response.ok) {
+    throw new Error(await errorMessage(response, "Could not send the verification code."));
+  }
 }
 
-export async function createDemoBooking(input: {
-  userId: string;
+export async function verifyPhoneOtp(phone: string, code: string): Promise<{ userId: string; accessToken: string }> {
+  const { url, key } = requireSupabase();
+  const response = await fetch(`${url}/auth/v1/verify`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", apikey: key },
+    body: JSON.stringify({ phone, token: code, type: "sms" }),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok || !body.access_token || !body.user?.id) {
+    throw new Error(body.msg ?? body.message ?? "The verification code is not valid.");
+  }
+  return { userId: body.user.id, accessToken: body.access_token };
+}
+
+export async function createBooking(input: {
+  accessToken: string;
   tripId: string;
   seatNumber: string;
   phone: string;
   holdToken?: string;
 }): Promise<{ reference: string; total_amount: number }> {
-  const response = await fetch(`${requireApiUrl()}/demo/bookings`, {
+  const response = await fetch(`${requireApiUrl()}/bookings`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-Demo-User-Id": input.userId,
+      Authorization: `Bearer ${input.accessToken}`,
     },
     body: JSON.stringify({
       trip_id: input.tripId,
@@ -117,23 +186,191 @@ export async function createDemoBooking(input: {
       hold_token: input.holdToken,
     }),
   });
-  if (!response.ok)
-    throw new Error(
-      (await response.json()).detail ?? "Booking is unavailable.",
-    );
+  if (!response.ok) {
+    throw new Error(await errorMessage(response, "Booking is unavailable."));
+  }
   return response.json();
 }
 
-export async function createDemoSeatHold(input: {
-  userId: string;
-  tripId: string;
-  seatNumber: string;
-}): Promise<{ hold_token: string; expires_at: string }> {
-  const response = await fetch(`${requireApiUrl()}/demo/seat-holds`, {
+export async function loadBookings(accessToken: string): Promise<Ticket[]> {
+  const response = await fetch(`${requireApiUrl()}/bookings/me`, {
+    headers: authorizedHeaders(accessToken),
+  });
+  if (!response.ok) {
+    throw new Error(await errorMessage(response, "Your tickets are unavailable."));
+  }
+  const records = (await response.json()) as ApiBooking[];
+  return records.map((booking) => {
+    const trip = booking.trips;
+    const route = trip?.routes ?? trip?.route ?? {};
+    const origin = route.origin?.name ?? route.origin?.city ?? "Addis Ababa";
+    const destination = route.destination?.name ?? route.destination?.city ?? "Destination";
+    return {
+      id: trip?.id ?? booking.id,
+      bookingId: booking.id,
+      route: `${origin} → ${destination}`,
+      operator: route.operator_name ?? trip?.coach_name ?? "AddisGo operator",
+      fare: `ETB ${booking.total_amount}`,
+      departure: trip?.departure_at ? formatTime(trip.departure_at) : "Scheduled",
+      duration: trip?.arrival_at && trip?.departure_at ? duration(trip.departure_at, trip.arrival_at) : "",
+      seats: trip?.capacity ?? 1,
+      from: origin,
+      to: destination,
+      service: route.service_type === "city" ? "city" : "long",
+      reference: booking.booking_reference,
+      seat: booking.seat_number,
+      paidAt: new Date(booking.created_at).toLocaleDateString(),
+      status: booking.status === "cancelled" ? "cancelled" : "active",
+    };
+  });
+}
+
+export async function loadBookingTracking(
+  accessToken: string,
+  bookingId: string,
+): Promise<LiveTripTracking> {
+  const response = await fetch(`${requireApiUrl()}/bookings/${bookingId}/tracking`, {
+    headers: authorizedHeaders(accessToken),
+  });
+  if (!response.ok) {
+    throw new Error(await errorMessage(response, "Live tracking is unavailable."));
+  }
+  const record = (await response.json()) as ApiTracking;
+  return {
+    journeyStatus: record.trip?.journey_status ?? "scheduled",
+    locationLabel: record.trip?.live_location_label ?? null,
+    etaMinutes: record.trip?.eta_minutes ?? null,
+    progressPercent: record.trip?.progress_percent ?? 0,
+    updatedAt: record.trip?.tracking_updated_at ?? null,
+  };
+}
+
+export async function cancelBooking(
+  accessToken: string,
+  bookingId: string,
+): Promise<void> {
+  const response = await fetch(`${requireApiUrl()}/bookings/${bookingId}/cancel`, {
+    method: "PATCH",
+    headers: authorizedHeaders(accessToken),
+  });
+  if (!response.ok) {
+    throw new Error(await errorMessage(response, "This booking could not be cancelled."));
+  }
+}
+
+export async function requestRefundReview(
+  accessToken: string,
+  bookingId: string,
+  reason: string,
+): Promise<void> {
+  const response = await fetch(
+    `${requireApiUrl()}/bookings/${bookingId}/refund-request`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...authorizedHeaders(accessToken),
+      },
+      body: JSON.stringify({ reason }),
+    },
+  );
+  if (!response.ok) {
+    throw new Error(await errorMessage(response, "Your refund request could not be submitted."));
+  }
+}
+
+export async function loadNotifications(accessToken: string): Promise<AppNotification[]> {
+  const response = await fetch(`${requireApiUrl()}/notifications`, {
+    headers: authorizedHeaders(accessToken),
+  });
+  if (!response.ok) {
+    throw new Error(await errorMessage(response, "Your notifications are unavailable."));
+  }
+  const records = (await response.json()) as ApiNotification[];
+  return records.map((notification) => ({
+    id: notification.id,
+    title: notification.title,
+    message: notification.body,
+    createdAt: notification.created_at,
+    tone: notification.kind.includes("delay") || notification.kind.includes("cancel") || notification.kind.includes("rejected")
+      ? "warning"
+      : notification.kind.includes("confirmed") || notification.kind.includes("approved")
+        ? "success"
+        : "info",
+    read: Boolean(notification.read_at),
+  }));
+}
+
+export async function markNotificationRead(
+  accessToken: string,
+  notificationId: string,
+): Promise<void> {
+  const response = await fetch(`${requireApiUrl()}/notifications/${notificationId}/read`, {
+    method: "POST",
+    headers: authorizedHeaders(accessToken),
+  });
+  if (!response.ok) {
+    throw new Error(await errorMessage(response, "This notification could not be marked as read."));
+  }
+}
+
+export async function loadRiderProfile(accessToken: string): Promise<RiderProfile> {
+  const response = await fetch(`${requireApiUrl()}/profile`, {
+    headers: authorizedHeaders(accessToken),
+  });
+  if (!response.ok) {
+    throw new Error(await errorMessage(response, "Your profile is unavailable."));
+  }
+  return response.json();
+}
+
+export async function updateRiderProfile(
+  accessToken: string,
+  updates: Partial<RiderProfile>,
+): Promise<RiderProfile> {
+  const response = await fetch(`${requireApiUrl()}/profile`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      ...authorizedHeaders(accessToken),
+    },
+    body: JSON.stringify(updates),
+  });
+  if (!response.ok) {
+    throw new Error(await errorMessage(response, "Your profile could not be saved."));
+  }
+  return response.json();
+}
+
+export async function uploadRiderAvatar(
+  accessToken: string,
+  imageBase64: string,
+  contentType: "image/jpeg" | "image/png" | "image/webp",
+): Promise<RiderProfile> {
+  const response = await fetch(`${requireApiUrl()}/profile/avatar`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-Demo-User-Id": input.userId,
+      ...authorizedHeaders(accessToken),
+    },
+    body: JSON.stringify({ image_base64: imageBase64, content_type: contentType }),
+  });
+  if (!response.ok) {
+    throw new Error(await errorMessage(response, "Your profile photo could not be uploaded."));
+  }
+  return response.json();
+}
+
+export async function createSeatHold(input: {
+  accessToken: string;
+  tripId: string;
+  seatNumber: string;
+}): Promise<{ hold_token: string; expires_at: string }> {
+  const response = await fetch(`${requireApiUrl()}/seat-holds`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${input.accessToken}`,
     },
     body: JSON.stringify({
       trip_id: input.tripId,
@@ -141,19 +378,18 @@ export async function createDemoSeatHold(input: {
     }),
   });
   if (!response.ok) {
-    const body = (await response.json()) as { detail?: string };
-    throw new Error(body.detail ?? "The seat is unavailable.");
+    throw new Error(await errorMessage(response, "The seat is unavailable."));
   }
   return response.json();
 }
 
-export async function releaseDemoSeatHold(input: {
-  userId: string;
+export async function releaseSeatHold(input: {
+  accessToken: string;
   holdToken: string;
 }): Promise<void> {
-  await fetch(`${requireApiUrl()}/demo/seat-holds/${input.holdToken}`, {
+  await fetch(`${requireApiUrl()}/seat-holds/${input.holdToken}`, {
     method: "DELETE",
-    headers: { "X-Demo-User-Id": input.userId },
+    headers: { Authorization: `Bearer ${input.accessToken}` },
   });
 }
 

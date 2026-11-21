@@ -1,0 +1,31 @@
+{
+  "summary": {
+    "timestamp": "20261112_150032",
+    "model": "openai/gpt-oss-120b",
+    "n_programs": 3,
+    "max_iterations": 3,
+    "task_limit": 20,
+    "total_tasks": 1,
+    "tasks_completed": 0,
+    "tasks_failed": 1,
+    "total_clusters": 0,
+    "clusters_passed": 0,
+    "clusters_fixed_by_feedback": 0,
+    "total_ardiff_pairs": 0,
+    "ardiff_equivalent": 0,
+    "ardiff_equivalent_identical": 0,
+    "ardiff_nonequivalent": 0,
+    "ardiff_unclear": 0
+  },
+  "tasks": [
+    {
+      "task_id": "Java/1",
+      "status": "error",
+      "n_programs": 3,
+      "clusters": [],
+      "final_results": [],
+      "error": "Simulated provider failure",
+      "duration_seconds": 0.0
+    }
+  ]
+}

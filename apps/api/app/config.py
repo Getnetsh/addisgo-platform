@@ -11,7 +11,12 @@ class Settings(BaseSettings):
     operator_access_key: str = ""
 
     model_config = SettingsConfigDict(
-        env_file=Path(__file__).resolve().parent.parent / ".env",
+        # Keep production credentials in .env. A git-ignored .env.local can safely
+        # override them when the local Supabase stack is running.
+        env_file=(
+            Path(__file__).resolve().parent.parent / ".env",
+            Path(__file__).resolve().parent.parent / ".env.local",
+        ),
         extra="ignore",
     )
 

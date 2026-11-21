@@ -1,0 +1,238 @@
+--- a/ARDiff/Implementation/src/main/java/DSE/DSE.java
++++ b/ARDiff/Implementation/src/main/java/DSE/DSE.java
+@@ -275,6 +275,11 @@
+             /**********************************************************/
+             if(DEBUG) System.out.println(blockResults);
+             Instrumentation instrument = new Instrumentation(path, toolName);
++            // The bounded list adapter supplies actual ArrayList objects to its helpers.
++            if ("ardiffObserveList".equals(method1.name) && "([I)[I".equals(method1.desc)
++                    && "ardiffObserveList".equals(method2.name) && method1.desc.equals(method2.desc)) {
++                instrument.preserveCollectionOperations();
++            }
+             instrument.setBlocks(common.blocks);
+             instrument.setArray2DDimensions(array2DRows, array2DCols);
+             instrument.setArray1DLength(array1DLen);
+--- a/ARDiff/Implementation/src/main/java/equiv/checking/Instrumentation.java
++++ b/ARDiff/Implementation/src/main/java/equiv/checking/Instrumentation.java
+@@ -137,8 +137,14 @@
+      *
+      * Also rewrites the method body: list.size() → list_size, map.size() → map_size, etc.
+      */
++    private boolean collectionSizeRewrite = true;
++
++    public void preserveCollectionOperations() {
++        collectionSizeRewrite = false;
++    }
++
+     private String rewriteCollectionParams(String line) {
+-        if (line == null) return null;
++        if (line == null || !collectionSizeRewrite) return line;
+         // Replace List/ArrayList/LinkedList<...> paramName → int paramName_size
+         line = line.replaceAll(
+             "(?:java\\.util\\.)?(?:List|ArrayList|LinkedList)<[^>]*>\\s+(\\w+)",
+--- a/README.md
++++ b/README.md
+@@ -438,6 +438,32 @@
+ python -m unittest discover -s tests -p 'test_ardiff_*.py' -v
+ ```
+ 
++### Comparing bounded ordered lists
++
++The opt-in `run_ardiff_list` API accepts two Java method declarations
++returning `int` and taking a single `List<Integer>`. It constructs a real
++`ArrayList<Integer>` for each non-null input and observes the method result
++and the caller's list contents in order after normal completion. It explores
++input lengths 0 through 3, with non-null integer elements in the existing
++symbolic domain. A reachable post-state length above 3 yields `UNKNOWN`.
++
++```python
++from pipeline.ardiff_list_state import run_ardiff_list
++
++result = run_ardiff_list(
++    "public int pick(List<Integer> xs) { return xs != null && xs.size() >= 2 ? xs.get(0) : 0; }",
++    "public int pick(List<Integer> xs) { return xs != null && xs.size() >= 2 ? xs.get(1) : 0; }",
++    "list_example", 0,
++)
++print(result["counterexample"])
++```
++
++The validated operation set covers `size()`, `get()` at fixed indices,
++and `add(Integer)`. Null elements, boxed reference identity, other list
++implementations, and post-state on exceptional exits are outside this
++model. Rebuild ARDiff with the Windows instructions above before running
++the integration suite.
++
+ ## Credits
+ 
+ - **ARDiff**: S. Badihi, F. Akinotcho, Y. Li, J. Rubin. *ARDiff: Scaling
+--- /dev/null
++++ b/pipeline/ardiff_list_state.py
+@@ -0,0 +1,93 @@
++"""Compare Java methods over a bounded List<Integer> input and post-state."""
++
++import re
++
++from pipeline.ardiff_runner import _INPUT_ARRAY_LENGTH, run_ardiff
++
++_IDENTIFIER = r"[A-Za-z_$][A-Za-z0-9_$]*"
++_OBSERVATION_METHOD = "ardiffObserveList"
++_OBSERVATION_PARAMETER = "ardiffElements"
++_SIGNATURE = re.compile(
++    rf"\s*public\s+(?:static\s+)?int\s+({_IDENTIFIER})\s*"
++    rf"\(\s*(?:java\.util\.)?List\s*<\s*Integer\s*>\s+({_IDENTIFIER})\s*\)\s*\{{"
++)
++
++
++def _list_program(method_source: str) -> tuple[str, str]:
++    signature = _SIGNATURE.match(method_source)
++    if signature is None:
++        raise ValueError("Expected one public int method taking a single List<Integer> parameter")
++    method, parameter = signature.groups()
++    if method == _OBSERVATION_METHOD:
++        raise ValueError(f"{_OBSERVATION_METHOD} is reserved for list observation")
++
++    return f"""class Solution {{
++    public int[] {_OBSERVATION_METHOD}(int[] {_OBSERVATION_PARAMETER}) {{
++        java.util.List<Integer> ardiffList = null;
++        if ({_OBSERVATION_PARAMETER} != null) {{
++            ardiffList = new java.util.ArrayList<Integer>({_INPUT_ARRAY_LENGTH + 1});
++            for (int i = 0; i < {_OBSERVATION_PARAMETER}.length; i++) {{
++                ardiffList.add(new Integer({_OBSERVATION_PARAMETER}[i]));
++            }}
++        }}
++        int ardiffReturn = {method}(ardiffList);
++        int ardiffSize = ardiffList == null ? 0 : ardiffList.size();
++        if (ardiffSize > {_INPUT_ARRAY_LENGTH}) {{
++            return new int[{_INPUT_ARRAY_LENGTH + 2}];
++        }}
++        int[] ardiffObservation = new int[ardiffSize + 1];
++        ardiffObservation[0] = ardiffReturn;
++        for (int i = 0; i < ardiffSize; i++) {{
++            ardiffObservation[i + 1] = ardiffList.get(i);
++        }}
++        return ardiffObservation;
++    }}
++    {method_source.strip()}
++}}
++""", parameter
++
++
++def run_ardiff_list(method_a: str, method_b: str, task_id: str, pair_index: int) -> dict:
++    """Compare one nullable list of bounded, non-null integer elements."""
++    first, parameter = _list_program(method_a)
++    second, _ = _list_program(method_b)
++    result = run_ardiff(first, second, task_id, pair_index, target_method=_OBSERVATION_METHOD)
++    error = result.get("error") or ""
++    if "int[] return length exceeds bound" in error:
++        result["error"] = f"List<Integer> post-state length exceeds bound ({_INPUT_ARRAY_LENGTH})"
++
++    witness = result.get("counterexample_input")
++    if witness is None:
++        return result
++    if witness == f"{_OBSERVATION_PARAMETER} = null":
++        list_value = "null"
++    else:
++        match = re.fullmatch(rf"{_OBSERVATION_PARAMETER} = \{{(-?\d+(?:, -?\d+)*)?\}}", witness)
++        if match is None:
++            return result
++        list_value = f"[{match.group(1) or ''}]"
++
++    behaviour = result.get("counterexample_first_behaviour")
++    length = re.fullmatch(r"returns an array of length (\d+)", behaviour or "")
++    element = re.fullmatch(r"returns an array with element (-?\d+) at index (\d+)", behaviour or "")
++    zero = re.fullmatch(r"has a zero or missing element at index (\d+) in the returned array",
++                        behaviour or "")
++    if length:
++        behaviour = f"leaves {parameter} with size {int(length.group(1)) - 1}"
++    elif element or zero:
++        value, index = element.groups() if element else ("0", zero.group(1))
++        if index == "0":
++            behaviour = f"returns {value}"
++        elif zero:
++            behaviour = f"leaves {parameter} with a zero or missing element at index {int(index) - 1}"
++        else:
++            behaviour = f"leaves {parameter} with value {value} at index {int(index) - 1}"
++
++    result["counterexample_input"] = f"{parameter} = {list_value}"
++    result["counterexample_first_behaviour"] = behaviour
++    result["counterexample"] = (
++        f"Input: {result['counterexample_input']}. "
++        + (f"On this input the first program {behaviour}, and the second program does not."
++           if behaviour else "On this input the two programs behave differently.")
++    )
++    return result
+--- /dev/null
++++ b/tests/test_ardiff_list_state.py
+@@ -0,0 +1,72 @@
++"""Known-answer and Java replay tests for bounded List<Integer> semantics."""
++
++import re
++import subprocess
++import tempfile
++import unittest
++from pathlib import Path
++
++from config import JAVA_PATH, JAVAC_PATH, WORKSPACE_DIR
++from pipeline.ardiff_list_state import run_ardiff_list
++from pipeline.ardiff_runner import cleanup_ardiff_workspace
++
++
++class ListStateTests(unittest.TestCase):
++    def compare(self, first, second, expected):
++        def method(body):
++            return f"public int update(List<Integer> list) {{\n{body}\n}}"
++
++        task_id = f"list_state_{self._testMethodName}"
++        self.addCleanup(cleanup_ardiff_workspace, task_id)
++        result = run_ardiff_list(method(first), method(second), task_id, 0)
++        self.assertIs(result["equivalent"], expected, result.get("raw_output"))
++        return result
++
++    def test_equal_size_order_counterexample_replays_on_java(self):
++        first = "return list != null && list.size() >= 2 ? list.get(0) : 0;"
++        second = "return list != null && list.size() >= 2 ? list.get(1) : 0;"
++        result = self.compare(first, second, False)
++        witness = re.fullmatch(r"list = \[(-?\d+(?:, -?\d+)+)\]",
++                               result["counterexample_input"])
++        self.assertIsNotNone(witness, result["counterexample_input"])
++        values = witness.group(1)
++        self.assertEqual(result["counterexample_first_behaviour"],
++                         f"returns {values.split(', ')[0]}")
++        with tempfile.TemporaryDirectory(dir=WORKSPACE_DIR) as directory:
++            path = Path(directory) / "Replay.java"
++            path.write_text(
++                "import java.util.*;\n"
++                "public class Replay {\n"
++                f"static int first(List<Integer> list) {{ {first} }}\n"
++                f"static int second(List<Integer> list) {{ {second} }}\n"
++                "public static void main(String[] args) {\n"
++                f"    List<Integer> input = Arrays.asList({values});\n"
++                "    List<Integer> swapped = new ArrayList<>(input);\n"
++                "    Collections.swap(swapped, 0, 1);\n"
++                "    if (first(input) == second(input) || input.size() != swapped.size()"
++                " || first(input) == first(swapped)) throw new AssertionError();\n"
++                "}\n}\n", encoding="utf-8",
++            )
++            subprocess.run([JAVAC_PATH, str(path)], check=True, timeout=30)
++            subprocess.run([JAVA_PATH, "-cp", directory, "Replay"], check=True, timeout=15)
++
++    def test_equivalent_size_computations(self):
++        self.compare("return list == null ? -1 : list.size();",
++                     "if (list == null) { return -1; }\nreturn list.size();", True)
++
++    def test_add_changes_caller_visible_state(self):
++        result = self.compare(
++            "if (list != null && list.size() < 3) { list.add(17); }\nreturn 0;",
++            "return 0;", False,
++        )
++        self.assertRegex(result["counterexample_input"], r"^list = \[")
++        self.assertIn("leaves list", result["counterexample_first_behaviour"])
++
++    def test_reachable_post_state_above_bound_is_unknown(self):
++        result = self.compare("if (list != null) { list.add(17); }\nreturn 0;",
++                              "return 0;", None)
++        self.assertIn("List<Integer> post-state length exceeds bound (3)", result["error"])
++
++
++if __name__ == "__main__":
++    unittest.main()

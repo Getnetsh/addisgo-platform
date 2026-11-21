@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import styles from "./operator.module.css";
 
 type Trip = {
@@ -9,13 +9,33 @@ type Trip = {
   fare_etb: number;
   coach_name: string;
   capacity: number;
+  is_bookable: boolean;
+  journey_status?: "scheduled" | "boarding" | "on_route" | "delayed" | "arrived" | "cancelled";
+  live_location_label?: string | null;
+  eta_minutes?: number | null;
+  progress_percent?: number;
+  tracking_updated_at?: string | null;
   route?: {
+    id?: string;
+    service_type?: "city" | "intercity";
     public_code?: string;
     operator_name?: string;
     origin?: { name?: string };
     destination?: { name?: string };
   };
-  bookings?: { status?: string }[];
+  bookings?: {
+    id?: string;
+    booking_reference?: string;
+    seat_number?: string;
+    passenger_name?: string;
+    passenger_phone?: string;
+    total_amount?: number;
+    status?: string;
+    boarding_status?: "not_checked_in" | "checked_in" | "boarded" | "no_show";
+    checked_in_at?: string;
+    boarded_at?: string;
+    created_at?: string;
+  }[];
 };
 type Form = {
   route_code: string;
@@ -30,6 +50,32 @@ type Form = {
   arrival_at: string;
   fare_etb: string;
   capacity: string;
+};
+type AlertForm = {
+  route_id: string;
+  severity: "good" | "minor" | "major";
+  title: string;
+  detail: string;
+};
+type TrackingForm = {
+  journey_status: "scheduled" | "boarding" | "on_route" | "delayed" | "arrived" | "cancelled";
+  live_location_label: string;
+  eta_minutes: string;
+  progress_percent: string;
+};
+type RefundRequest = {
+  id: string;
+  status: "requested" | "reviewing" | "approved" | "rejected";
+  reason: string;
+  review_note?: string | null;
+  created_at: string;
+  booking?: {
+    booking_reference?: string;
+    seat_number?: string;
+    total_amount?: number;
+    passenger_name?: string;
+    trip?: { departure_at?: string; routes?: { public_code?: string } };
+  };
 };
 
 const apiUrl =
@@ -48,17 +94,45 @@ const initialForm: Form = {
   fare_etb: "",
   capacity: "30",
 };
+const initialAlertForm: AlertForm = {
+  route_id: "",
+  severity: "minor",
+  title: "",
+  detail: "",
+};
+const initialTrackingForm: TrackingForm = {
+  journey_status: "boarding",
+  live_location_label: "",
+  eta_minutes: "",
+  progress_percent: "0",
+};
 
 export default function OperatorDashboard() {
   const [key, setKey] = useState("");
   const [trips, setTrips] = useState<Trip[]>([]);
   const [form, setForm] = useState<Form>(initialForm);
+  const [alertForm, setAlertForm] = useState<AlertForm>(initialAlertForm);
   const [adding, setAdding] = useState(false);
+  const [alerting, setAlerting] = useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [publishingAlert, setPublishingAlert] = useState(false);
+  const [publishingTracking, setPublishingTracking] = useState(false);
+  const [trackingForm, setTrackingForm] = useState<TrackingForm>(initialTrackingForm);
   const [notice, setNotice] = useState("");
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [tripSearch, setTripSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "open" | "paused" | "attention">("all");
+  const [updatingTrip, setUpdatingTrip] = useState<string | null>(null);
+  const [manifestTripId, setManifestTripId] = useState("");
+  const [manifestSearch, setManifestSearch] = useState("");
+  const [updatingBooking, setUpdatingBooking] = useState<string | null>(null);
+  const [ticketReference, setTicketReference] = useState("");
+  const [ticketCheck, setTicketCheck] = useState<{ tone: "valid" | "warning" | "error"; message: string; bookingId?: string } | null>(null);
+  const [refundRequests, setRefundRequests] = useState<RefundRequest[]>([]);
+  const [refundNotes, setRefundNotes] = useState<Record<string, string>>({});
+  const [reviewingRefund, setReviewingRefund] = useState<string | null>(null);
   const bookedSeats = trips.reduce(
     (total, trip) =>
       total +
@@ -84,19 +158,115 @@ export default function OperatorDashboard() {
       ? "Capacity is above 80% — consider adding another departure."
       : "Capacity levels are healthy.",
   ];
+  const filteredTrips = useMemo(() => {
+    const needle = tripSearch.trim().toLowerCase();
+    return trips.filter((trip) => {
+      const booked = trip.bookings?.filter((booking) => booking.status !== "cancelled").length ?? 0;
+      const occupancyRate = trip.capacity ? booked / trip.capacity : 0;
+      const matchesStatus = statusFilter === "all"
+        || (statusFilter === "open" && trip.is_bookable)
+        || (statusFilter === "paused" && !trip.is_bookable)
+        || (statusFilter === "attention" && (occupancyRate >= 0.8 || !trip.is_bookable));
+      const haystack = [trip.route?.public_code, trip.route?.origin?.name, trip.route?.destination?.name, trip.route?.operator_name, trip.coach_name].join(" ").toLowerCase();
+      return matchesStatus && (!needle || haystack.includes(needle));
+    });
+  }, [statusFilter, tripSearch, trips]);
+  const fleetVehicles = useMemo(() => {
+    const vehicles = new Map<string, {
+      coach: string;
+      capacity: number;
+      booked: number;
+      route: string;
+      journey: string;
+      departure: string;
+      ready: boolean;
+    }>();
+    trips.forEach((trip) => {
+      const booked = trip.bookings?.filter((booking) => booking.status !== "cancelled").length ?? 0;
+      const current = vehicles.get(trip.coach_name);
+      const departure = new Date(trip.departure_at);
+      if (!current || departure.getTime() > new Date(current.departure).getTime()) {
+        vehicles.set(trip.coach_name, {
+          coach: trip.coach_name,
+          capacity: trip.capacity,
+          booked,
+          route: trip.route?.public_code ?? "Unassigned",
+          journey: `${trip.route?.origin?.name ?? "Origin"} → ${trip.route?.destination?.name ?? "Destination"}`,
+          departure: trip.departure_at,
+          ready: trip.is_bookable,
+        });
+      }
+    });
+    return Array.from(vehicles.values());
+  }, [trips]);
+  const routePerformance = useMemo(() => {
+    const routes = new Map<string, {
+      code: string;
+      operator: string;
+      service: string;
+      journey: string;
+      departures: number;
+      capacity: number;
+      bookings: number;
+      revenue: number;
+    }>();
+    trips.forEach((trip) => {
+      const code = trip.route?.public_code ?? "Unassigned";
+      const booked = trip.bookings?.filter((booking) => booking.status !== "cancelled").length ?? 0;
+      const current = routes.get(code) ?? {
+        code,
+        operator: trip.route?.operator_name ?? "Operator",
+        service: trip.route?.service_type === "intercity" ? "Long distance" : "City bus",
+        journey: `${trip.route?.origin?.name ?? "Origin"} → ${trip.route?.destination?.name ?? "Destination"}`,
+        departures: 0,
+        capacity: 0,
+        bookings: 0,
+        revenue: 0,
+      };
+      current.departures += 1;
+      current.capacity += trip.capacity;
+      current.bookings += booked;
+      current.revenue += booked * Number(trip.fare_etb);
+      routes.set(code, current);
+    });
+    return Array.from(routes.values()).sort((a, b) => b.bookings - a.bookings);
+  }, [trips]);
+  const estimatedRevenue = routePerformance.reduce((total, route) => total + route.revenue, 0);
+  const manifestTrip = trips.find((trip) => trip.id === manifestTripId) ?? trips[0];
+  const manifestBookings = useMemo(() => {
+    const needle = manifestSearch.trim().toLowerCase();
+    return (manifestTrip?.bookings ?? [])
+      .filter((booking) => booking.status !== "cancelled")
+      .filter((booking) => !needle || [
+        booking.booking_reference,
+        booking.seat_number,
+        booking.passenger_name,
+        booking.passenger_phone,
+      ].join(" ").toLowerCase().includes(needle))
+      .sort((first, second) => (first.seat_number ?? "").localeCompare(second.seat_number ?? "", undefined, { numeric: true }));
+  }, [manifestSearch, manifestTrip]);
+  const manifestSeats = useMemo(() => buildSeatLabels(manifestTrip?.capacity ?? 0), [manifestTrip?.capacity]);
+  const activeManifestBookings = (manifestTrip?.bookings ?? []).filter((booking) => booking.status !== "cancelled");
+  const checkedInCount = activeManifestBookings.filter((booking) => booking.boarding_status === "checked_in" || booking.boarding_status === "boarded").length;
+  const boardedCount = activeManifestBookings.filter((booking) => booking.boarding_status === "boarded").length;
+  const occupiedSeatNumbers = new Set((manifestTrip?.bookings ?? [])
+    .filter((booking) => booking.status !== "cancelled")
+    .map((booking) => booking.seat_number));
 
-  async function loadTrips() {
-    if (!key) return;
+  async function loadTrips(operatorKey = key) {
+    if (!operatorKey) return;
     setLoading(true);
     setNotice("");
     try {
       const response = await fetch(`${apiUrl}/operator/trips`, {
-        headers: { "X-Operator-Key": key },
+        headers: { "X-Operator-Key": operatorKey },
       });
       const body = await response.json();
       if (!response.ok)
         throw new Error(body.detail ?? "Could not load live trips.");
       setTrips(body as Trip[]);
+      void loadRefundRequests(operatorKey);
+      window.sessionStorage.setItem("addisgo-operator-key", operatorKey);
       setLastUpdated(new Date());
     } catch (error) {
       setTrips([]);
@@ -107,6 +277,49 @@ export default function OperatorDashboard() {
       setLoading(false);
     }
   }
+
+  async function loadRefundRequests(operatorKey = key) {
+    if (!operatorKey) return;
+    try {
+      const response = await fetch(`${apiUrl}/operator/refund-requests`, {
+        headers: { "X-Operator-Key": operatorKey },
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail ?? "Could not load refund requests.");
+      setRefundRequests(body as RefundRequest[]);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not load refund requests.");
+    }
+  }
+
+  async function reviewRefund(request: RefundRequest, status: "reviewing" | "approved" | "rejected") {
+    setReviewingRefund(request.id);
+    try {
+      const response = await fetch(`${apiUrl}/operator/refund-requests/${request.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", "X-Operator-Key": key },
+        body: JSON.stringify({ status, review_note: refundNotes[request.id] ?? "" }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail ?? "Could not update refund request.");
+      setRefundRequests((current) => current.map((item) => item.id === request.id ? body as RefundRequest : item));
+      setNotice(status === "approved" ? "Refund request approved for provider settlement." : status === "rejected" ? "Refund request rejected." : "Refund request is being reviewed.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not update refund request.");
+    } finally {
+      setReviewingRefund(null);
+    }
+  }
+
+  useEffect(() => {
+    const savedKey = window.sessionStorage.getItem("addisgo-operator-key") ?? "";
+    if (savedKey) {
+      setKey(savedKey);
+      void loadTrips(savedKey);
+    }
+    // Restore the operator session once when the portal opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (adding) {
@@ -119,6 +332,10 @@ export default function OperatorDashboard() {
 
   function update<K extends keyof Form>(field: K, value: Form[K]) {
     setForm((current) => ({ ...current, [field]: value }));
+  }
+
+  function updateAlert<K extends keyof AlertForm>(field: K, value: AlertForm[K]) {
+    setAlertForm((current) => ({ ...current, [field]: value }));
   }
 
   function goTo(sectionId: string) {
@@ -155,6 +372,216 @@ export default function OperatorDashboard() {
     }
   }
 
+  async function publishServiceAlert(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPublishingAlert(true);
+    setNotice("");
+    try {
+      const selectedTrip = trips.find((trip) => trip.id === alertForm.route_id);
+      const response = await fetch(`${apiUrl}/operator/service-alerts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Operator-Key": key },
+        body: JSON.stringify({
+          route_id: selectedTrip?.route?.id,
+          service_type: selectedTrip?.route?.service_type,
+          severity: alertForm.severity,
+          title: alertForm.title,
+          detail: alertForm.detail,
+        }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail ?? "Could not publish the service update.");
+      setAlertForm(initialAlertForm);
+      setAlerting(false);
+      setNotice("Service update published. Riders can now see it on Service status.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not publish the service update.");
+    } finally {
+      setPublishingAlert(false);
+    }
+  }
+
+  async function updateTripStatus(trip: Trip) {
+    setUpdatingTrip(trip.id);
+    setNotice("");
+    try {
+      const response = await fetch(`${apiUrl}/operator/trips/${trip.id}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", "X-Operator-Key": key },
+        body: JSON.stringify({ is_bookable: !trip.is_bookable }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail ?? "Could not update this departure.");
+      setTrips((current) => current.map((item) => item.id === trip.id ? { ...item, is_bookable: body.is_bookable } : item));
+      setNotice(body.is_bookable ? "Departure reopened for rider bookings." : "Departure paused. Existing bookings were preserved.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not update this departure.");
+    } finally {
+      setUpdatingTrip(null);
+    }
+  }
+
+  async function updateBoarding(bookingId: string, boardingStatus: "not_checked_in" | "checked_in" | "boarded" | "no_show") {
+    setUpdatingBooking(bookingId);
+    setNotice("");
+    try {
+      const response = await fetch(`${apiUrl}/operator/bookings/${bookingId}/boarding`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", "X-Operator-Key": key },
+        body: JSON.stringify({ boarding_status: boardingStatus }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail ?? "Could not update this passenger.");
+      setTrips((current) => current.map((trip) => ({
+        ...trip,
+        bookings: trip.bookings?.map((booking) => booking.id === bookingId ? { ...booking, ...body } : booking),
+      })));
+      if (boardingStatus === "boarded") {
+        setTicketCheck({ tone: "valid", message: "Passenger boarded. This ticket is now marked as used.", bookingId });
+      }
+      setNotice(boardingStatus === "boarded" ? "Passenger boarded successfully." : boardingStatus === "checked_in" ? "Passenger checked in and ready to board." : boardingStatus === "no_show" ? "Passenger marked as a no-show." : "Passenger boarding status reset.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not update this passenger.");
+    } finally {
+      setUpdatingBooking(null);
+    }
+  }
+
+  async function publishTrackingUpdate() {
+    if (!manifestTrip) return;
+    setPublishingTracking(true);
+    setNotice("");
+    try {
+      const response = await fetch(`${apiUrl}/operator/trips/${manifestTrip.id}/tracking`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", "X-Operator-Key": key },
+        body: JSON.stringify({
+          journey_status: trackingForm.journey_status,
+          live_location_label: trackingForm.live_location_label.trim() || null,
+          eta_minutes: trackingForm.eta_minutes === "" ? null : Number(trackingForm.eta_minutes),
+          progress_percent: Number(trackingForm.progress_percent || 0),
+        }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail ?? "Could not publish this journey update.");
+      setTrips((current) => current.map((trip) => trip.id === manifestTrip.id ? { ...trip, ...body } : trip));
+      setNotice("Live journey update published. Ticket holders can now see it in My Trips.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not publish this journey update.");
+    } finally {
+      setPublishingTracking(false);
+    }
+  }
+
+  function downloadOperationsReport() {
+    const rows = [
+      ["Route", "Service", "Journey", "Operator", "Departures", "Bookings", "Capacity", "Occupancy %", "Estimated revenue ETB"],
+      ...routePerformance.map((route) => [
+        route.code,
+        route.service,
+        route.journey,
+        route.operator,
+        String(route.departures),
+        String(route.bookings),
+        String(route.capacity),
+        String(route.capacity ? Math.round((route.bookings / route.capacity) * 100) : 0),
+        String(route.revenue),
+      ]),
+    ];
+    const csv = rows.map((row) => row.map((value) => `"${value.replaceAll('"', '""')}"`).join(",")).join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `addisgo-operations-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function openManifest(trip: Trip) {
+    setManifestTripId(trip.id);
+    setTrackingForm({
+      journey_status: trip.journey_status ?? "boarding",
+      live_location_label: trip.live_location_label ?? "",
+      eta_minutes: trip.eta_minutes?.toString() ?? "",
+      progress_percent: (trip.progress_percent ?? 0).toString(),
+    });
+    setManifestSearch("");
+    setTicketReference("");
+    setTicketCheck(null);
+    requestAnimationFrame(() => goTo("manifest"));
+  }
+
+  function selectManifestTrip(tripId: string) {
+    const trip = trips.find((item) => item.id === tripId);
+    setManifestTripId(tripId);
+    if (!trip) return;
+    setTrackingForm({
+      journey_status: trip.journey_status ?? "boarding",
+      live_location_label: trip.live_location_label ?? "",
+      eta_minutes: trip.eta_minutes?.toString() ?? "",
+      progress_percent: (trip.progress_percent ?? 0).toString(),
+    });
+  }
+
+  async function checkTicketReference() {
+    const entered = ticketReference.trim();
+    if (!entered) {
+      setTicketCheck({ tone: "error", message: "Enter or scan a ticket reference first." });
+      return;
+    }
+    if (!manifestTrip) {
+      setTicketCheck({ tone: "error", message: "Choose a departure before validating a ticket." });
+      return;
+    }
+    try {
+      const response = await fetch(`${apiUrl}/operator/tickets/validate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Operator-Key": key },
+        body: JSON.stringify({ ticket_reference: entered, trip_id: manifestTrip.id }),
+      });
+      const booking = await response.json();
+      if (!response.ok) throw new Error(booking.detail ?? "Could not validate this ticket.");
+      setTrips((current) => current.map((trip) => trip.id === manifestTrip.id ? {
+        ...trip,
+        bookings: trip.bookings?.map((item) => item.id === booking.id ? { ...item, ...booking } : item),
+      } : trip));
+      if (booking.boarding_status === "boarded") {
+        setTicketCheck({ tone: "warning", message: `${booking.passenger_name ?? "Passenger"} in seat ${booking.seat_number ?? "—"} has already boarded.`, bookingId: booking.id });
+        return;
+      }
+      if (booking.boarding_status === "no_show") {
+        setTicketCheck({ tone: "warning", message: `${booking.passenger_name ?? "Passenger"} is marked as a no-show. Reset that status from the manifest before boarding.`, bookingId: booking.id });
+        return;
+      }
+      setTicketCheck({ tone: "valid", message: `Valid ticket · ${booking.passenger_name ?? "Passenger"} · seat ${booking.seat_number ?? "—"}. Ready to board.`, bookingId: booking.id });
+    } catch (error) {
+      setTicketCheck({ tone: "error", message: error instanceof Error ? error.message : "Could not validate this ticket." });
+    }
+  }
+
+  function downloadManifest() {
+    if (!manifestTrip) return;
+    const rows = [
+      ["Seat", "Booking reference", "Passenger", "Phone", "Amount ETB", "Status", "Booked at"],
+      ...manifestBookings.map((booking) => [
+        booking.seat_number ?? "",
+        booking.booking_reference ?? "",
+        booking.passenger_name ?? "",
+        booking.passenger_phone ?? "",
+        String(booking.total_amount ?? ""),
+        booking.status ?? "",
+        booking.created_at ?? "",
+      ]),
+    ];
+    const csv = rows.map((row) => row.map((value) => `"${value.replaceAll('"', '""')}"`).join(",")).join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `addisgo-manifest-${manifestTrip.route?.public_code ?? "trip"}-${new Date(manifestTrip.departure_at).toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <main className={styles.shell}>
       <aside className={styles.sidebar}>
@@ -183,6 +610,21 @@ export default function OperatorDashboard() {
             type="button"
           >
             <span aria-hidden="true">▣</span> Live departures
+          </button>
+          <button className={styles.navItem} onClick={() => goTo("fleet")} type="button">
+            <span aria-hidden="true">▰</span> Fleet overview
+          </button>
+          <button className={styles.navItem} onClick={() => goTo("manifest")} type="button">
+            <span aria-hidden="true">☷</span> Passenger manifest
+          </button>
+          <button className={styles.navItem} onClick={() => goTo("refunds")} type="button">
+            <span aria-hidden="true">↶</span> Refund reviews
+          </button>
+          <button className={styles.navItem} onClick={() => goTo("reports")} type="button">
+            <span aria-hidden="true">▥</span> Route reports
+          </button>
+          <button className={styles.navItem} onClick={() => setAlerting(true)} type="button">
+            <span aria-hidden="true">!</span> Publish service update
           </button>
           <button
             className={styles.navItem}
@@ -314,6 +756,31 @@ export default function OperatorDashboard() {
             </form>
           )}
 
+          {alerting && (
+            <form className={styles.tripForm} onSubmit={publishServiceAlert}>
+              <div className={styles.formHeading}>
+                <div><p className={styles.eyebrow}>RIDER COMMUNICATION</p><h2>Publish a service update</h2><p>Share delays, boarding advice, or disruption notices with riders.</p></div>
+                <button className={styles.closeButton} onClick={() => setAlerting(false)} type="button" aria-label="Close service update form">×</button>
+              </div>
+              <div className={styles.formGrid}>
+                <label className={styles.field}>Departure or network
+                  <select value={alertForm.route_id} onChange={(event) => updateAlert("route_id", event.target.value)}>
+                    <option value="">Network-wide notice</option>
+                    {trips.map((trip) => <option key={trip.id} value={trip.id}>{trip.route?.public_code ?? "Route"} · {trip.route?.origin?.name ?? "Origin"} → {trip.route?.destination?.name ?? "Destination"}</option>)}
+                  </select>
+                </label>
+                <label className={styles.field}>Severity
+                  <select value={alertForm.severity} onChange={(event) => updateAlert("severity", event.target.value as AlertForm["severity"])}>
+                    <option value="good">Normal service</option><option value="minor">Minor delay or advice</option><option value="major">Major disruption</option>
+                  </select>
+                </label>
+                <Field label="Update title" value={alertForm.title} onChange={(value) => updateAlert("title", value)} placeholder="Traffic delay near Meskel Square" />
+                <label className={styles.field}>Rider message<textarea value={alertForm.detail} onChange={(event) => updateAlert("detail", event.target.value)} placeholder="Allow an extra 15 minutes before travelling." /></label>
+              </div>
+              <div className={styles.formActions}><button className={styles.cancelButton} onClick={() => setAlerting(false)} type="button">Cancel</button><button className={styles.primaryButton} disabled={publishingAlert || !key || !alertForm.title.trim() || !alertForm.detail.trim()} type="submit">{publishingAlert ? "Publishing…" : "Publish update"} <span aria-hidden="true">→</span></button></div>
+            </form>
+          )}
+
           <section className={styles.departuresCard} id="departures">
             <div className={styles.departuresHeader}>
               <div className={styles.departureTitle}>
@@ -355,24 +822,42 @@ export default function OperatorDashboard() {
                 </button>
               </form>
             )}
+            {trips.length > 0 && (
+              <div className={styles.operationsToolbar}>
+                <label className={styles.tripSearch}>
+                  <span aria-hidden="true">⌕</span>
+                  <input aria-label="Search departures" onChange={(event) => setTripSearch(event.target.value)} placeholder="Search route, stop, coach…" value={tripSearch} />
+                </label>
+                <div className={styles.statusFilters} role="tablist" aria-label="Departure status">
+                  {(["all", "open", "paused", "attention"] as const).map((filter) => (
+                    <button aria-selected={statusFilter === filter} className={statusFilter === filter ? styles.statusFilterActive : ""} key={filter} onClick={() => setStatusFilter(filter)} role="tab" type="button">
+                      {filter === "all" ? "All" : filter === "open" ? "Open" : filter === "paused" ? "Paused" : "Needs attention"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             {trips.length ? (
               <div className={styles.tableWrap}>
                 <table className={styles.departureTable}>
-                  <thead><tr><th>ROUTE</th><th>JOURNEY</th><th>DEPARTURE</th><th>BOOKED</th><th>FARE</th><th>STATUS</th></tr></thead>
+                  <thead><tr><th>ROUTE</th><th>JOURNEY</th><th>DEPARTURE</th><th>BOOKED</th><th>FARE</th><th>STATUS</th><th>ACTION</th></tr></thead>
                   <tbody>
-                    {trips.map((trip) => {
+                    {filteredTrips.map((trip) => {
                       const booked = trip.bookings?.filter((booking) => booking.status !== "cancelled").length ?? 0;
+                      const occupancyRate = trip.capacity ? Math.round((booked / trip.capacity) * 100) : 0;
                       return (
                         <tr key={trip.id}>
                           <td><span className={styles.routeCode}>{trip.route?.public_code ?? "—"}</span></td>
                           <td><strong>{trip.route?.origin?.name ?? "Origin"} <span aria-hidden="true">→</span> {trip.route?.destination?.name ?? "Destination"}</strong><small>{trip.route?.operator_name ?? "Operator"} · {trip.coach_name}</small></td>
                           <td><strong>{new Date(trip.departure_at).toLocaleDateString([], { day: "2-digit", month: "short" })}</strong><small>{new Date(trip.departure_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</small></td>
-                          <td><strong>{booked} <span className={styles.seatTotal}>/ {trip.capacity}</span></strong></td>
+                          <td><strong>{booked} <span className={styles.seatTotal}>/ {trip.capacity}</span></strong><small className={occupancyRate >= 80 ? styles.capacityWarning : ""}>{occupancyRate}% occupied</small></td>
                           <td><strong>ETB {trip.fare_etb}</strong></td>
-                          <td><span className={styles.departureStatus}><span /> Scheduled</span></td>
+                          <td><span className={`${styles.departureStatus} ${trip.is_bookable ? "" : styles.pausedStatus}`}><span /> {trip.is_bookable ? "Open" : "Paused"}</span></td>
+                          <td><div className={styles.rowActions}><button className={styles.manifestAction} onClick={() => openManifest(trip)} type="button">Manifest</button><button className={styles.rowAction} disabled={updatingTrip === trip.id} onClick={() => void updateTripStatus(trip)} type="button">{updatingTrip === trip.id ? "Updating…" : trip.is_bookable ? "Pause" : "Reopen"}</button></div></td>
                         </tr>
                       );
                     })}
+                    {!filteredTrips.length && <tr><td className={styles.noMatches} colSpan={7}>No departures match this search or status filter.</td></tr>}
                   </tbody>
                 </table>
               </div>
@@ -385,9 +870,142 @@ export default function OperatorDashboard() {
               </div>
             )}
             <div className={styles.tableFooter}>
-              <span>{lastUpdated ? `Last synced at ${lastUpdated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Waiting for schedule connection"}</span>
+              <span>{lastUpdated ? `${filteredTrips.length} of ${trips.length} departures · Synced ${lastUpdated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Waiting for schedule connection"}</span>
               <a href="/bookings">View all bookings <span aria-hidden="true">→</span></a>
             </div>
+          </section>
+
+          <section className={styles.manifestSection} id="manifest">
+            <div className={styles.manifestHeader}>
+              <div>
+                <p className={styles.eyebrow}>BOARDING CONTROL</p>
+                <h2>Passenger manifest</h2>
+                <p>Review booked seats and prepare an accurate boarding list for the crew.</p>
+              </div>
+              <div className={styles.manifestControls}>
+                <select aria-label="Choose departure" onChange={(event) => selectManifestTrip(event.target.value)} value={manifestTrip?.id ?? ""}>
+                  {trips.map((trip) => <option key={trip.id} value={trip.id}>{trip.route?.public_code ?? "Route"} · {trip.route?.origin?.name ?? "Origin"} → {trip.route?.destination?.name ?? "Destination"} · {new Date(trip.departure_at).toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</option>)}
+                </select>
+                <button disabled={!manifestBookings.length} onClick={downloadManifest} type="button">⇩ Export manifest</button>
+              </div>
+            </div>
+            {manifestTrip ? <>
+              <div className={styles.manifestMetrics}>
+                <ManifestMetric label="Passengers" value={String(activeManifestBookings.length)} />
+                <ManifestMetric label="Capacity" value={String(manifestTrip.capacity)} />
+                <ManifestMetric label="Checked in" value={String(checkedInCount)} />
+                <ManifestMetric label="Boarded" value={String(boardedCount)} />
+                <ManifestMetric label="Seats available" value={String(Math.max(0, manifestTrip.capacity - activeManifestBookings.length))} />
+                <ManifestMetric label="Boarding progress" value={`${activeManifestBookings.length ? Math.round((boardedCount / activeManifestBookings.length) * 100) : 0}%`} />
+              </div>
+              <section className={styles.trackingControl} aria-label="Live journey update">
+                <div className={styles.trackingCopy}><span aria-hidden="true">◉</span><div><b>Live journey update</b><small>Publish the current bus status for riders holding a ticket.</small></div></div>
+                <select aria-label="Journey status" onChange={(event) => setTrackingForm((current) => ({ ...current, journey_status: event.target.value as TrackingForm["journey_status"] }))} value={trackingForm.journey_status}>
+                  <option value="scheduled">Scheduled</option><option value="boarding">Boarding</option><option value="on_route">On route</option><option value="delayed">Delayed</option><option value="arrived">Arrived</option><option value="cancelled">Cancelled</option>
+                </select>
+                <input aria-label="Current location" onChange={(event) => setTrackingForm((current) => ({ ...current, live_location_label: event.target.value }))} placeholder="Current stop or landmark" value={trackingForm.live_location_label} />
+                <input aria-label="ETA in minutes" inputMode="numeric" min="0" max="1440" onChange={(event) => setTrackingForm((current) => ({ ...current, eta_minutes: event.target.value }))} placeholder="ETA min" type="number" value={trackingForm.eta_minutes} />
+                <label className={styles.progressInput}>Progress <input aria-label="Journey progress percentage" min="0" max="100" onChange={(event) => setTrackingForm((current) => ({ ...current, progress_percent: event.target.value }))} type="number" value={trackingForm.progress_percent} />%</label>
+                <button disabled={publishingTracking} onClick={() => void publishTrackingUpdate()} type="button">{publishingTracking ? "Publishing…" : "Publish update"}</button>
+              </section>
+              <div className={styles.ticketValidator}>
+                <div className={styles.validatorCopy}>
+                  <span className={styles.validatorIcon} aria-hidden="true">⌁</span>
+                  <div><b>Validate a ticket</b><small>Paste a ticket reference or scan the AddisGo QR code with your device scanner.</small></div>
+                </div>
+                <div className={styles.validatorForm}>
+                  <input aria-label="Ticket reference" onChange={(event) => { setTicketReference(event.target.value); setTicketCheck(null); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void checkTicketReference(); } }} placeholder="Scan QR or enter ticket reference" value={ticketReference} />
+                  <button onClick={() => void checkTicketReference()} type="button">Validate</button>
+                </div>
+                {ticketCheck && <div className={`${styles.ticketCheck} ${styles[`ticket_${ticketCheck.tone}`]}`} role="status">
+                  <span>{ticketCheck.message}</span>
+                  {ticketCheck.tone === "valid" && ticketCheck.bookingId && <button disabled={updatingBooking === ticketCheck.bookingId || activeManifestBookings.find((booking) => booking.id === ticketCheck.bookingId)?.boarding_status === "boarded"} onClick={() => void updateBoarding(ticketCheck.bookingId!, "boarded")} type="button">{updatingBooking === ticketCheck.bookingId ? "Boarding…" : "Confirm boarding"}</button>}
+                </div>}
+              </div>
+              <div className={styles.manifestBody}>
+                <div className={styles.seatControl}>
+                  <div className={styles.seatControlTitle}><span><b>Seat control</b><small>{manifestTrip.coach_name}</small></span><span className={styles.driverBadge}>DRIVER</span></div>
+                  <div className={styles.seatMap}>
+                    {manifestSeats.map((seat, index) => <span className={occupiedSeatNumbers.has(seat) ? styles.seatOccupied : ""} data-aisle={index % 4 === 2 ? "true" : undefined} key={seat}>{seat}</span>)}
+                  </div>
+                  <div className={styles.seatLegend}><span><i /> Available</span><span><i className={styles.occupiedLegend} /> Booked</span></div>
+                </div>
+                <div className={styles.manifestList}>
+                  <label className={styles.manifestSearch}><span aria-hidden="true">⌕</span><input aria-label="Search manifest" onChange={(event) => setManifestSearch(event.target.value)} placeholder="Search passenger, seat or reference…" value={manifestSearch} /></label>
+                  <div className={styles.manifestTableWrap}><table className={styles.manifestTable}>
+                    <thead><tr><th>SEAT</th><th>REFERENCE</th><th>PASSENGER</th><th>PHONE</th><th>BOARDING</th><th>ACTION</th></tr></thead>
+                    <tbody>{manifestBookings.map((booking) => <tr key={booking.id ?? booking.booking_reference}>
+                      <td><b>{booking.seat_number ?? "—"}</b></td><td>{booking.booking_reference ?? "—"}</td><td><strong>{booking.passenger_name ?? "Passenger"}</strong><small className={styles.paymentNote}>Paid · ETB {Number(booking.total_amount ?? 0).toLocaleString()}</small></td><td>{maskPhone(booking.passenger_phone)}</td><td><span className={`${styles.boardingStatus} ${styles[`boarding_${booking.boarding_status ?? "not_checked_in"}`]}`}>{boardingLabel(booking.boarding_status)}</span></td><td><div className={styles.boardingActions}><button disabled={!booking.id || updatingBooking === booking.id} onClick={() => booking.id && void updateBoarding(booking.id, nextBoardingStatus(booking.boarding_status))} type="button">{updatingBooking === booking.id ? "Saving…" : boardingActionLabel(booking.boarding_status)}</button>{booking.boarding_status !== "no_show" && booking.boarding_status !== "boarded" && <button className={styles.noShowAction} disabled={!booking.id || updatingBooking === booking.id} onClick={() => booking.id && void updateBoarding(booking.id, "no_show")} title="Mark passenger as no-show" type="button">No-show</button>}</div></td>
+                    </tr>)}{!manifestBookings.length && <tr><td className={styles.manifestEmpty} colSpan={6}>No passengers match this manifest.</td></tr>}</tbody>
+                  </table></div>
+                </div>
+              </div>
+            </> : <div className={styles.manifestBlank}>Connect your schedule to prepare a passenger manifest.</div>}
+          </section>
+
+          <section className={styles.refundSection} id="refunds">
+            <div className={styles.refundHeader}>
+              <div><p className={styles.eyebrow}>PAYMENT OPERATIONS</p><h2>Refund reviews</h2><p>Review rider cancellation requests before your payment provider settles any funds.</p></div>
+              <button onClick={() => void loadRefundRequests()} type="button">↻ Refresh</button>
+            </div>
+            {refundRequests.length ? <div className={styles.refundGrid}>{refundRequests.map((request) => (
+              <article className={styles.refundCard} key={request.id}>
+                <div className={styles.refundCardTop}><span className={`${styles.refundStatus} ${styles[`refund_${request.status}`]}`}>{request.status}</span><small>{new Date(request.created_at).toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</small></div>
+                <h3>{request.booking?.booking_reference ?? "Ticket"} · ETB {Number(request.booking?.total_amount ?? 0).toLocaleString()}</h3>
+                <p><b>{request.booking?.passenger_name ?? "Rider"}</b> · Seat {request.booking?.seat_number ?? "—"} · {request.booking?.trip?.routes?.public_code ?? "Route"}</p>
+                <div className={styles.refundReason}><small>RIDER REASON</small><span>{request.reason}</span></div>
+                {request.status === "requested" || request.status === "reviewing" ? <>
+                  <textarea aria-label={`Review note for ${request.booking?.booking_reference ?? "ticket"}`} onChange={(event) => setRefundNotes((current) => ({ ...current, [request.id]: event.target.value }))} placeholder="Optional note for the rider" value={refundNotes[request.id] ?? request.review_note ?? ""} />
+                  <div className={styles.refundActions}><button disabled={reviewingRefund === request.id} onClick={() => void reviewRefund(request, "reviewing")} type="button">Review</button><button disabled={reviewingRefund === request.id} onClick={() => void reviewRefund(request, "approved")} type="button">Approve</button><button className={styles.rejectRefund} disabled={reviewingRefund === request.id} onClick={() => void reviewRefund(request, "rejected")} type="button">Reject</button></div>
+                </> : <p className={styles.refundReviewNote}>{request.review_note || "No review note added."}</p>}
+              </article>
+            ))}</div> : <div className={styles.refundEmpty}><span>↶</span><h3>No refund requests</h3><p>New rider cancellation requests will appear here.</p></div>}
+          </section>
+
+          <section className={styles.fleetSection} id="fleet">
+            <div className={styles.fleetHeader}>
+              <div><p className={styles.eyebrow}>FLEET READINESS</p><h2>Coach overview</h2><p>Live coach assignments derived from the operator schedule.</p></div>
+              <div className={styles.fleetSummary}><span><b>{fleetVehicles.length}</b> coaches</span><span><b>{fleetVehicles.filter((vehicle) => vehicle.ready).length}</b> ready</span><span><b>{fleetVehicles.filter((vehicle) => !vehicle.ready).length}</b> paused</span></div>
+            </div>
+            {fleetVehicles.length ? (
+              <div className={styles.fleetGrid}>
+                {fleetVehicles.map((vehicle) => {
+                  const occupancyRate = vehicle.capacity ? Math.round((vehicle.booked / vehicle.capacity) * 100) : 0;
+                  return <article className={styles.vehicleCard} key={vehicle.coach}>
+                    <div className={styles.vehicleTop}><span className={styles.vehicleIcon}>▰</span><span className={`${styles.vehicleReadiness} ${vehicle.ready ? styles.vehicleReady : styles.vehiclePaused}`}><i />{vehicle.ready ? "Ready" : "Paused"}</span></div>
+                    <h3>{vehicle.coach}</h3><p>{vehicle.route} · {vehicle.journey}</p>
+                    <div className={styles.vehicleFacts}><span><small>NEXT DEPARTURE</small><b>{new Date(vehicle.departure).toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</b></span><span><small>CAPACITY</small><b>{vehicle.capacity} seats</b></span></div>
+                    <div className={styles.occupancyLine}><span><b>{vehicle.booked}</b> booked</span><span>{occupancyRate}% occupied</span></div>
+                    <div className={styles.occupancyTrack}><i style={{ width: `${Math.min(100, occupancyRate)}%` }} /></div>
+                  </article>;
+                })}
+              </div>
+            ) : <div className={styles.fleetEmpty}><span>▰</span><h3>No coaches assigned yet</h3><p>Connect your schedule or create a departure to populate the fleet overview.</p></div>}
+          </section>
+
+          <section className={styles.reportsSection} id="reports">
+            <div className={styles.reportsHeader}>
+              <div><p className={styles.eyebrow}>ROUTE INTELLIGENCE</p><h2>Performance overview</h2><p>Operational results calculated from your live schedule and confirmed bookings.</p></div>
+              <button className={styles.exportButton} disabled={!routePerformance.length} onClick={downloadOperationsReport} type="button"><span aria-hidden="true">⇩</span> Export CSV</button>
+            </div>
+            <div className={styles.reportMetrics}>
+              <ReportMetric label="Estimated revenue" value={`ETB ${estimatedRevenue.toLocaleString()}`} note="Confirmed bookings" />
+              <ReportMetric label="Network occupancy" value={`${occupancy}%`} note={`${bookedSeats} of ${totalSeats} seats`} />
+              <ReportMetric label="Route coverage" value={String(routePerformance.length)} note="Active route codes" />
+              <ReportMetric label="Average fare" value={`ETB ${trips.length ? Math.round(trips.reduce((sum, trip) => sum + Number(trip.fare_etb), 0) / trips.length) : 0}`} note="Across departures" />
+            </div>
+            {routePerformance.length ? <div className={styles.routeReportList}>{routePerformance.map((route, index) => {
+              const routeOccupancy = route.capacity ? Math.round((route.bookings / route.capacity) * 100) : 0;
+              return <article className={styles.routeReportRow} key={route.code}>
+                <span className={styles.routeRank}>{index + 1}</span>
+                <div className={styles.routeIdentity}><strong>{route.code}</strong><span>{route.journey}</span><small>{route.operator} · {route.service}</small></div>
+                <ReportValue label="Departures" value={String(route.departures)} />
+                <ReportValue label="Bookings" value={String(route.bookings)} />
+                <ReportValue label="Occupancy" value={`${routeOccupancy}%`} warning={routeOccupancy < 20} />
+                <ReportValue label="Revenue" value={`ETB ${route.revenue.toLocaleString()}`} />
+                <div className={styles.routePerformanceBar}><i style={{ width: `${Math.min(100, routeOccupancy)}%` }} /></div>
+              </article>;
+            })}</div> : <div className={styles.reportEmpty}>Connect your schedule to generate route performance.</div>}
           </section>
 
           <section className={styles.createStrip}>
@@ -442,6 +1060,43 @@ export default function OperatorDashboard() {
   );
 }
 
+function ManifestMetric({ label, value }: { label: string; value: string }) {
+  return <div><span>{label}</span><strong>{value}</strong></div>;
+}
+
+function buildSeatLabels(capacity: number) {
+  return Array.from({ length: capacity }, (_, index) => {
+    const row = Math.floor(index / 4) + 1;
+    const letter = ["A", "B", "C", "D"][index % 4];
+    return `${row}${letter}`;
+  });
+}
+
+function maskPhone(phone?: string) {
+  if (!phone) return "—";
+  if (phone.length <= 5) return phone;
+  return `${phone.slice(0, 5)}${"•".repeat(Math.max(3, phone.length - 8))}${phone.slice(-3)}`;
+}
+
+function boardingLabel(status?: string) {
+  if (status === "checked_in") return "Checked in";
+  if (status === "boarded") return "Boarded";
+  if (status === "no_show") return "No-show";
+  return "Not checked in";
+}
+
+function boardingActionLabel(status?: string) {
+  if (status === "checked_in") return "Board passenger";
+  if (status === "boarded" || status === "no_show") return "Reset";
+  return "Check in";
+}
+
+function nextBoardingStatus(status?: string): "not_checked_in" | "checked_in" | "boarded" {
+  if (status === "checked_in") return "boarded";
+  if (status === "boarded" || status === "no_show") return "not_checked_in";
+  return "checked_in";
+}
+
 function Field({
   label,
   onChange,
@@ -489,4 +1144,12 @@ function Metric({
       </div>
     </article>
   );
+}
+
+function ReportMetric({ label, note, value }: { label: string; note: string; value: string }) {
+  return <article><small>{label}</small><strong>{value}</strong><span>{note}</span></article>;
+}
+
+function ReportValue({ label, value, warning = false }: { label: string; value: string; warning?: boolean }) {
+  return <div className={styles.reportValue}><small>{label}</small><strong className={warning ? styles.reportWarning : ""}>{value}</strong></div>;
 }

@@ -1,0 +1,335 @@
+--- a/ARDiff/Implementation/src/main/java/DSE/DSE.java
++++ b/ARDiff/Implementation/src/main/java/DSE/DSE.java
+@@ -227,6 +227,11 @@
+             CommonBlockExtractor common = new CommonBlockExtractor(path);
+             if(debug) System.out.println("Blocks : "+blocks);
+             String commonBlocks = common.saveCommonBlocks(MethodPath1, MethodPath2, changes);
++            boolean projectsIntArray = "[I".equals(org.objectweb.asm.Type.getReturnType(method1.desc).getDescriptor());
++            if (projectsIntArray) {
++                // The returned reference can expose state from any block.
++                common.blocks.clear();
++            }
+             /*************************For method 1**********************/
+             DefUseExtractor def = new DefUseExtractor();
+             Variable[] variables = def.getVariables(method1);
+@@ -277,8 +282,8 @@
+            instrument.setTargetReturnType(org.objectweb.asm.Type.getReturnType(method2.desc).getClassName());
+            String mainMethod2 = instrument.getMainProcedure(v2ClassName, method2.name, methodParams, constructorParams,variablesNamesTypesMapping2);
+             /**************Creating the new class files and the modified procedures ***************/
+-            instrument.setUninterpretableHelpers(
+-                    Instrumentation.computeUninterpretableHelpers(MethodPath1, MethodPath2, method2.name));
++            instrument.setUninterpretableHelpers(projectsIntArray ? Collections.emptySet()
++                    : Instrumentation.computeUninterpretableHelpers(MethodPath1, MethodPath2, method2.name));
+             instrument.setMethods(Methods1);
+             instrument.saveNewProcedure(MethodPath1,v1ClassName,uF.getKey(),uF.getValue(),mainMethod1,freshlyDefinedVars1);
+             instrument.setMethods(Methods2);
+@@ -305,9 +310,19 @@
+                     expandedParamCount += 1;
+                 }
+             }
+-            if (expandedParamCount == 0) expandedParamCount = 1;  // wrapper's unused input
++            if (projectsIntArray) expandedParamCount++;  // result projection selector
++            else if (expandedParamCount == 0) expandedParamCount = 1;  // wrapper's unused input
+             String jpfMethod = instrument.getJpfTargetMethod() != null ? instrument.getJpfTargetMethod() : method2.name;
+             SymbolicExecutionRunner symbEx = new SymbolicExecutionRunner( path,instrument.packageName(),v1ClassName+toolName,v2ClassName+toolName, jpfMethod, expandedParamCount,this.bound, this.timeout, this.SMTSolver, minInt, maxInt, minDouble, maxDouble, minLong, maxLong,parseFromSMTLib,Z3_TERMINAL);
++            boolean secondProjectsIntArray = "[I".equals(org.objectweb.asm.Type.getReturnType(method2.desc).getDescriptor());
++            if (projectsIntArray != secondProjectsIntArray) {
++                return symbEx.unsupportedComparison("JPF-symbc: target methods have different return types");
++            }
++            if (projectsIntArray && (!parseFromSMTLib || minInt > 0
++                    || maxInt < Instrumentation.MAX_INT_ARRAY_RETURN_LENGTH)) {
++                return symbEx.unsupportedComparison("JPF-symbc: int[] return projection requires SMT-LIB and "
++                        + "an integer domain covering 0.." + Instrumentation.MAX_INT_ARRAY_RETURN_LENGTH);
++            }
+             symbEx.creatingJpfFiles();
+             symbEx.runningJavaPathFinder();
+             end = System.nanoTime();
+--- a/ARDiff/Implementation/src/main/java/equiv/checking/DefUseExtractor.java
++++ b/ARDiff/Implementation/src/main/java/equiv/checking/DefUseExtractor.java
+@@ -153,7 +153,7 @@
+ 		}
+ 		// Variables defined at entry also include static fields the method reads;
+ 		// the parameters are exactly the declared arguments (which come first).
+-		inputSize = Math.min(inputSize, org.objectweb.asm.Type.getArgumentTypes(method.desc).length);
++		inputSize = Math.max(0, Math.min(inputSize, org.objectweb.asm.Type.getArgumentTypes(method.desc).length));
+ 		String[] inputVariables = new String[inputSize];
+ 		for (int j=0; j<inputSize;j++) {
+ 			inputVariables[j] = lossyMapping.get(variables[j+shift].toString());
+--- a/ARDiff/Implementation/src/main/java/equiv/checking/Instrumentation.java
++++ b/ARDiff/Implementation/src/main/java/equiv/checking/Instrumentation.java
+@@ -742,6 +742,9 @@
+     }
+ 
+     // Java return type of the analyzed method (from its bytecode descriptor).
++    public static final int MAX_INT_ARRAY_RETURN_LENGTH = 4;
++    public static final String ARRAY_RETURN_BOUND_MARKER = "[ARDIFF] int[] return length exceeds bound";
++
+     private String targetReturnType = "int";
+     public void setTargetReturnType(String type) {
+         this.targetReturnType = type.startsWith("java.lang.") ? type.substring("java.lang.".length()) : type;
+@@ -803,16 +806,42 @@
+         if (ca.length() > 0) ca.setLength(ca.length() - 1);
+         // jpf-symbc needs at least one symbolic input; a method without
+         // parameters gets an unused one (its result is then a constant).
+-        if (methodParams.length == 0) wp.append("int Unp_unused");
++        boolean projectsIntArray = "int[]".equals(targetReturnType);
++        if (projectsIntArray) {
++            if (wp.length() > 0) wp.append(',');
++            wp.append("int UnpArrayResult");
++        } else if (methodParams.length == 0) {
++            wp.append("int Unp_unused");
++        }
+         String call = methodName + "(" + ca + ");\n";
+         boolean isVoid = "void".equals(targetReturnType);
+         if (precondition != null) {
+             String guard = precondition.replaceAll("\\bp(\\d+)\\b", "Unp$1");
+             ab.append("if (!(").append(guard).append(")) return")
+-              .append(isVoid ? "" : " " + valueBasedOnType(targetReturnType)).append(";\n");
+-        }
+-        String wrapperMethod = "public static " + targetReturnType + " " + wrapperName + "(" + wp + "){\n"
+-                + ab + (isVoid ? call : "return " + call) + "}\n";
++              .append(isVoid ? "" : projectsIntArray ? " 0" : " " + valueBasedOnType(targetReturnType)).append(";\n");
++        }
++        String wrapperReturnType = targetReturnType;
++        String wrapperBody = isVoid ? call : "return " + call;
++        if (projectsIntArray) {
++            wrapperReturnType = "int";
++            // Projection zero observes length (-1 for null). Positive projections
++            // observe one element each. Together they determine the bounded value.
++            ab.append("int[] ardiffResult = ").append(call)
++              .append("if (ardiffResult != null && ardiffResult.length > ")
++              .append(MAX_INT_ARRAY_RETURN_LENGTH).append(") {\n")
++              .append("System.out.println(\"").append(ARRAY_RETURN_BOUND_MARKER)
++              .append("\"); return 0; }\n")
++              .append("if (UnpArrayResult <= 0) return ardiffResult == null ? -1 : ardiffResult.length;\n")
++              .append("if (ardiffResult == null || UnpArrayResult > ardiffResult.length) return 0;\n");
++            // Constant indices preserve the element attributes in Symbolic PathFinder.
++            for (int index = 0; index < MAX_INT_ARRAY_RETURN_LENGTH; index++) {
++                ab.append("if (UnpArrayResult == ").append(index + 1)
++                  .append(") return ardiffResult[").append(index).append("];\n");
++            }
++            wrapperBody = "return 0;\n";
++        }
++        String wrapperMethod = "public static " + wrapperReturnType + " " + wrapperName + "(" + wp + "){\n"
++                + ab + wrapperBody + "}\n";
+         String mainProcedure = "public static void main(String[] args){\n"
+                 + newClassName + toolName + " temp = new " + newClassName + toolName + "(";
+         for (String type : constructorParams) {
+@@ -837,7 +866,9 @@
+             } else { mainProcedure += valueBasedOnType(paramType) + ","; }
+         }
+         numParameters = methodParams.length;
+-        if (methodParams != null && methodParams.length > 0)
++        if (projectsIntArray)
++            mainProcedure += "0";  // array result projection selector
++        else if (methodParams != null && methodParams.length > 0)
+             mainProcedure = mainProcedure.substring(0, mainProcedure.length() - 1);
+         else
+             mainProcedure += "0";  // the wrapper's unused symbolic input
+--- a/ARDiff/Implementation/src/main/java/equiv/checking/SymbolicExecutionRunner.java
++++ b/ARDiff/Implementation/src/main/java/equiv/checking/SymbolicExecutionRunner.java
+@@ -389,7 +389,10 @@
+ 
+             if ((summaryNew == null || summaryOld == null) && Error) {
+                 status = Status.UNKNOWN;
+-                if (arraySizeBoundExceeded) {
++                if (arrayReturnBoundExceeded) {
++                    reasonUnknown = "JPF-symbc: int[] return length exceeds bound ("
++                            + Instrumentation.MAX_INT_ARRAY_RETURN_LENGTH + ")";
++                } else if (arraySizeBoundExceeded) {
+                     reasonUnknown = "JPF-symbc: a symbolic array size exceeds the exploration bound"
+                             + " (symbolic.max_array_size)";
+                 } else if (depthLimitReached) {
+@@ -645,6 +648,15 @@
+         bw.close(); fw.close(); reader.close();
+     }
+ 
++    public SMTSummary unsupportedComparison(String reason) {
++        SMTSummary summary = new SMTSummary();
++        summary.context = new Context();
++        summary.status = Status.UNKNOWN;
++        summary.noUFunctions = true;
++        summary.reasonUnknown = reason;
++        return summary;
++    }
++
+     public SMTSummary createSMTSummary() throws IOException {
+         SMTSummary result = new SMTSummary();
+         result.checkEquivalence();
+@@ -737,6 +749,7 @@
+             "\\(\\s*(sqrt|cbrt|exp|log|sin|cos|tan|asin|acos|atan|atan2)\\s");
+ 
+     private boolean arraySizeBoundExceeded = false;
++    private boolean arrayReturnBoundExceeded = false;
+     private boolean depthLimitReached = false;
+ 
+     private static final java.util.regex.Pattern LONG_VALUES = java.util.regex.Pattern.compile(
+@@ -790,6 +803,7 @@
+                 // jpf-symbc stops a path whose symbolic array size exceeds its bound
+                 // (SymbolicArraySize); the summary then misses that path.
+                 if (st.contains("[ARDIFF] symbolic array size exceeds bound")) arraySizeBoundExceeded = true;
++                if (st.trim().equals(Instrumentation.ARRAY_RETURN_BOUND_MARKER)) arrayReturnBoundExceeded = true;
+                 // jpf-core cut a path at search.depth_limit (loop bound): same consequence.
+                 if (st.contains("[ARDIFF] search depth limit reached")) depthLimitReached = true;
+                 if (st.contains("Method Summaries")) {
+@@ -884,7 +898,7 @@
+                 }
+             }
+ 
+-            if (Error || !reachedEnd || droppedConstraint || arraySizeBoundExceeded || depthLimitReached) {
++            if (Error || !reachedEnd || droppedConstraint || arraySizeBoundExceeded || arrayReturnBoundExceeded || depthLimitReached) {
+                 Error = true;
+                 return null;
+             }
+--- a/pipeline/ardiff_runner.py
++++ b/pipeline/ardiff_runner.py
+@@ -639,7 +639,8 @@
+     None rather than a value the program does not produce.
+     """
+     try:
+-        text = open(model_file, encoding='utf-8', errors='replace').read()
++        with open(model_file, encoding='utf-8', errors='replace') as model:
++            text = model.read()
+     except OSError:
+         return None
+     abstract = _model_has_ufs(text)
+@@ -679,6 +680,16 @@
+         behaviour = None
+     elif exc:
+         behaviour = f"throws {_EXCEPTION_NAMES.get(int(exc), 'an exception')}"
++    elif 'UnpArrayResult' in values and 'Ret' in values:
++        selector, projected_value = int(values['UnpArrayResult']), int(values['Ret'])
++        if selector <= 0:
++            behaviour = ('returns null' if projected_value == -1
++                         else f'returns an array of length {projected_value}')
++        elif projected_value == 0:
++            behaviour = (f'has a zero or missing element at index {selector - 1} '
++                         'in the returned array')
++        else:
++            behaviour = f'returns an array with element {projected_value} at index {selector - 1}'
+     else:
+         behaviour = f"returns {fmt(values.get('Ret'), 'double' if isinstance(values.get('Ret'), float) else 'int')}"
+     return {"counterexample_input": ", ".join(parts) if parts else "(no parameters)",
+--- a/README.md
++++ b/README.md
+@@ -338,7 +338,12 @@
+ - **Floating-point math** such as `Math.sqrt` is not supported → `UNKNOWN`.
+ - **Bitwise operations on two symbolic operands** are not supported → `UNKNOWN`.
+ - **Collections** (`List`, `Map`, `Set`) are modelled only by their size.
+-- Methods returning arrays or `void` are not compared (no scalar return value).
++- ARDiff and DSE compare `int[]` return values by nullness, length and ordered
++  element values, for lengths up to 4. The comparison uses concrete
++  symbolic execution of the method body and the existing bounded input model.
++  A reachable longer result yields `UNKNOWN`. Other array return types and
++  `void` remain unsupported. The result comparison observes array values,
++  while caller-visible mutations and object identity are outside its scope.
+ 
+ ---
+ 
+@@ -369,6 +374,33 @@
+ 
+ ---
+ 
++### Verifying bounded `int[]` returns on Windows
++
++Run from the repository root in PowerShell after setting `JAVA_HOME` to JDK 8.
++
++```powershell
++Push-Location ARDiff/Implementation
++try {
++    & "$env:JAVA_HOME/bin/javac.exe" -encoding UTF-8 -d target/classes `
++        -cp 'target/artifacts/Implementation_jar/*;target/classes' `
++        src/main/java/DSE/DSE.java `
++        src/main/java/equiv/checking/DefUseExtractor.java `
++        src/main/java/equiv/checking/Instrumentation.java `
++        src/main/java/equiv/checking/SymbolicExecutionRunner.java
++    if ($LASTEXITCODE -ne 0) { throw 'ARDiff compilation failed' }
++    & "$env:JAVA_HOME/bin/jar.exe" uf target/artifacts/Implementation_jar/Implementation.jar `
++        -C target/classes DSE/DSE.class `
++        -C target/classes equiv/checking/DefUseExtractor.class `
++        -C target/classes equiv/checking/Instrumentation.class `
++        -C target/classes equiv/checking/SymbolicExecutionRunner.class `
++        -C target/classes 'equiv/checking/SymbolicExecutionRunner$SMTSummary.class'
++    if ($LASTEXITCODE -ne 0) { throw 'ARDiff jar update failed' }
++} finally {
++    Pop-Location
++}
++python -m unittest discover -s tests -p test_ardiff_int_array_returns.py -v
++```
++
+ ## Credits
+ 
+ - **ARDiff**: S. Badihi, F. Akinotcho, Y. Li, J. Rubin. *ARDiff: Scaling
+--- /dev/null
++++ b/tests/test_ardiff_int_array_returns.py
+@@ -0,0 +1,70 @@
++"""Known-answer integration cases for the rebuilt ARDiff Java tool."""
++import re
++import subprocess
++import tempfile
++import unittest
++from pathlib import Path
++
++from config import JAVA_PATH, JAVAC_PATH, WORKSPACE_DIR
++from pipeline.ardiff_runner import cleanup_ardiff_workspace, run_ardiff
++
++
++class IntArrayReturnTests(unittest.TestCase):
++    def compare(self, first, second, expected, params="", return_type="int[]"):
++        def source(body):
++            return f"class Solution {{\npublic {return_type} snippet({params}) {{\n{body}\n}}\n}}"
++
++        task_id = f"int_array_return_{self._testMethodName}"
++        self.addCleanup(cleanup_ardiff_workspace, task_id)
++        result = run_ardiff(source(first), source(second), task_id, 0, target_method="snippet")
++        self.assertIs(result["equivalent"], expected, result.get("raw_output"))
++        return result
++
++    def test_equivalent_symbolic_elements(self):
++        self.compare("return new int[]{x, 0};",
++                     "int[] result = new int[2];\nresult[0] = x;\nreturn result;",
++                     True, "int x")
++
++    def test_fourth_element_counterexample_replays_on_java(self):
++        result = self.compare("return new int[]{0, 0, 0, x};",
++                              "return new int[]{0, 0, 0, x + 1};", False, "int x")
++        match = re.fullmatch(r"x = (-?\d+)", result["counterexample_input"])
++        self.assertIsNotNone(match)
++        self.assertIn("index 3", result["counterexample_first_behaviour"])
++
++        witness = int(match.group(1))
++        with tempfile.TemporaryDirectory(dir=WORKSPACE_DIR) as directory:
++            source = Path(directory) / "Replay.java"
++            source.write_text(
++                "public class Replay {\n"
++                "  static int[] first(int x) { return new int[]{0, 0, 0, x}; }\n"
++                "  static int[] second(int x) { return new int[]{0, 0, 0, x + 1}; }\n"
++                "  public static void main(String[] args) {\n"
++                "    int x = Integer.parseInt(args[0]);\n"
++                "    if (java.util.Arrays.equals(first(x), second(x))) throw new AssertionError();\n"
++                "  }\n"
++                "}\n", encoding="utf-8",
++            )
++            subprocess.run([JAVAC_PATH, str(source)], check=True, timeout=30)
++            subprocess.run([JAVA_PATH, "-cp", directory, "Replay", str(witness)],
++                           check=True, timeout=15)
++
++    def test_empty_and_nonempty_arrays_differ(self):
++        result = self.compare("return new int[0];", "return new int[]{0};", False)
++        self.assertEqual(result["counterexample_first_behaviour"], "returns an array of length 0")
++
++    def test_null_and_empty_arrays_differ(self):
++        result = self.compare("return null;", "return new int[0];", False)
++        self.assertEqual(result["counterexample_first_behaviour"], "returns null")
++
++    def test_reachable_length_above_bound_is_unknown(self):
++        result = self.compare("if (x > 0) { return new int[5]; }\nreturn new int[0];",
++                              "return new int[0];", None, "int x")
++        self.assertIn("return length exceeds bound (4)", result["error"])
++
++    def test_scalar_return_still_works(self):
++        self.compare("return x + 0;", "return x;", True, "int x", "int")
++
++
++if __name__ == "__main__":
++    unittest.main()

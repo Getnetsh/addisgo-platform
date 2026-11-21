@@ -1,0 +1,340 @@
+--- a/ARDiff/Implementation/src/main/java/DSE/DSE.java
++++ b/ARDiff/Implementation/src/main/java/DSE/DSE.java
+@@ -227,9 +227,17 @@
+             CommonBlockExtractor common = new CommonBlockExtractor(path);
+             if(debug) System.out.println("Blocks : "+blocks);
+             String commonBlocks = common.saveCommonBlocks(MethodPath1, MethodPath2, changes);
+-            boolean projectsIntArray = "[I".equals(org.objectweb.asm.Type.getReturnType(method1.desc).getDescriptor());
+-            if (projectsIntArray) {
+-                // The returned reference can expose state from any block.
++            String returnDescriptor = org.objectweb.asm.Type.getReturnType(method1.desc).getDescriptor();
++            boolean projectsIntArray = "[I".equals(returnDescriptor);
++            int observedArrayCount = 0;
++            if (array1DLen > 0 && (projectsIntArray || "I".equals(returnDescriptor))) {
++                for (org.objectweb.asm.Type argument : org.objectweb.asm.Type.getArgumentTypes(method1.desc)) {
++                    if ("[I".equals(argument.getDescriptor())) observedArrayCount++;
++                }
++            }
++            boolean projectsState = projectsIntArray || observedArrayCount > 0;
++            if (projectsState) {
++                // Return values and caller-visible arrays can expose state from any block.
+                 common.blocks.clear();
+             }
+             /*************************For method 1**********************/
+@@ -282,7 +290,7 @@
+            instrument.setTargetReturnType(org.objectweb.asm.Type.getReturnType(method2.desc).getClassName());
+            String mainMethod2 = instrument.getMainProcedure(v2ClassName, method2.name, methodParams, constructorParams,variablesNamesTypesMapping2);
+             /**************Creating the new class files and the modified procedures ***************/
+-            instrument.setUninterpretableHelpers(projectsIntArray ? Collections.emptySet()
++            instrument.setUninterpretableHelpers(projectsState ? Collections.emptySet()
+                     : Instrumentation.computeUninterpretableHelpers(MethodPath1, MethodPath2, method2.name));
+             instrument.setMethods(Methods1);
+             instrument.saveNewProcedure(MethodPath1,v1ClassName,uF.getKey(),uF.getValue(),mainMethod1,freshlyDefinedVars1);
+@@ -310,18 +318,19 @@
+                     expandedParamCount += 1;
+                 }
+             }
+-            if (projectsIntArray) expandedParamCount++;  // result projection selector
++            if (projectsState) expandedParamCount++;  // return value or post-call array selector
+             else if (expandedParamCount == 0) expandedParamCount = 1;  // wrapper's unused input
+             String jpfMethod = instrument.getJpfTargetMethod() != null ? instrument.getJpfTargetMethod() : method2.name;
+             SymbolicExecutionRunner symbEx = new SymbolicExecutionRunner( path,instrument.packageName(),v1ClassName+toolName,v2ClassName+toolName, jpfMethod, expandedParamCount,this.bound, this.timeout, this.SMTSolver, minInt, maxInt, minDouble, maxDouble, minLong, maxLong,parseFromSMTLib,Z3_TERMINAL);
+-            boolean secondProjectsIntArray = "[I".equals(org.objectweb.asm.Type.getReturnType(method2.desc).getDescriptor());
+-            if (projectsIntArray != secondProjectsIntArray) {
++            String secondReturnDescriptor = org.objectweb.asm.Type.getReturnType(method2.desc).getDescriptor();
++            if ((projectsState || "[I".equals(secondReturnDescriptor))
++                    && !returnDescriptor.equals(secondReturnDescriptor)) {
+                 return symbEx.unsupportedComparison("JPF-symbc: target methods have different return types");
+             }
+-            if (projectsIntArray && (!parseFromSMTLib || minInt > 0
+-                    || maxInt < Instrumentation.MAX_INT_ARRAY_RETURN_LENGTH)) {
+-                return symbEx.unsupportedComparison("JPF-symbc: int[] return projection requires SMT-LIB and "
+-                        + "an integer domain covering 0.." + Instrumentation.MAX_INT_ARRAY_RETURN_LENGTH);
++            int lastSelector = Instrumentation.MAX_INT_ARRAY_RETURN_LENGTH + observedArrayCount * array1DLen;
++            if (projectsState && (!parseFromSMTLib || minInt > 0 || maxInt < lastSelector)) {
++                return symbEx.unsupportedComparison("JPF-symbc: array observation requires SMT-LIB and "
++                        + "an integer domain covering 0.." + lastSelector);
+             }
+             symbEx.creatingJpfFiles();
+             symbEx.runningJavaPathFinder();
+--- a/ARDiff/Implementation/src/main/java/equiv/checking/Instrumentation.java
++++ b/ARDiff/Implementation/src/main/java/equiv/checking/Instrumentation.java
+@@ -745,6 +745,8 @@
+     public static final int MAX_INT_ARRAY_RETURN_LENGTH = 4;
+     public static final String ARRAY_RETURN_BOUND_MARKER = "[ARDIFF] int[] return length exceeds bound";
+ 
++    public static final int FIRST_INT_ARRAY_MUTATION_SELECTOR = MAX_INT_ARRAY_RETURN_LENGTH + 1;
++
+     private String targetReturnType = "int";
+     public void setTargetReturnType(String type) {
+         this.targetReturnType = type.startsWith("java.lang.") ? type.substring("java.lang.".length()) : type;
+@@ -763,11 +765,17 @@
+         String callTarget = wrapperName;
+         jpfTargetMethod = wrapperName;
+         StringBuilder wp = new StringBuilder(), ab = new StringBuilder(), ca = new StringBuilder();
++        List<String> observedArrays = new ArrayList<>();
++        boolean projectsIntArray = "int[]".equals(targetReturnType);
++        boolean observesMutations = projectsIntArray || "int".equals(targetReturnType);
+         for (int idx = 0; idx < methodParams.length; idx++) {
+             String param = methodParams[idx];
+             String pt = typesMapping.get(variablesTypesMapping.get(param));
+             if (pt == null) pt = "int";
+             String in = "Unp" + idx;
++            if (observesMutations && "int[]".equals(pt) && array1DLen > 0) {
++                observedArrays.add(in);
++            }
+             if (is2DArray(pt)) {
+                 String et = pt.replace("[][]", "");
+                 for (int r = 0; r < array2DRows; r++)
+@@ -806,8 +814,8 @@
+         if (ca.length() > 0) ca.setLength(ca.length() - 1);
+         // jpf-symbc needs at least one symbolic input; a method without
+         // parameters gets an unused one (its result is then a constant).
+-        boolean projectsIntArray = "int[]".equals(targetReturnType);
+-        if (projectsIntArray) {
++        boolean projectsState = projectsIntArray || !observedArrays.isEmpty();
++        if (projectsState) {
+             if (wp.length() > 0) wp.append(',');
+             wp.append("int UnpArrayResult");
+         } else if (methodParams.length == 0) {
+@@ -822,21 +830,36 @@
+         }
+         String wrapperReturnType = targetReturnType;
+         String wrapperBody = isVoid ? call : "return " + call;
++        if (projectsState) {
++            wrapperReturnType = "int";
++            ab.append(targetReturnType).append(" ardiffResult = ").append(call);
++        }
+         if (projectsIntArray) {
+-            wrapperReturnType = "int";
+             // Projection zero observes length (-1 for null). Positive projections
+             // observe one element each. Together they determine the bounded value.
+-            ab.append("int[] ardiffResult = ").append(call)
+-              .append("if (ardiffResult != null && ardiffResult.length > ")
++            ab.append("if (ardiffResult != null && ardiffResult.length > ")
+               .append(MAX_INT_ARRAY_RETURN_LENGTH).append(") {\n")
+               .append("System.out.println(\"").append(ARRAY_RETURN_BOUND_MARKER)
+               .append("\"); return 0; }\n")
+-              .append("if (UnpArrayResult <= 0) return ardiffResult == null ? -1 : ardiffResult.length;\n")
+-              .append("if (ardiffResult == null || UnpArrayResult > ardiffResult.length) return 0;\n");
++              .append("if (UnpArrayResult <= 0) return ardiffResult == null ? -1 : ardiffResult.length;\n");
+             // Constant indices preserve the element attributes in Symbolic PathFinder.
+             for (int index = 0; index < MAX_INT_ARRAY_RETURN_LENGTH; index++) {
+                 ab.append("if (UnpArrayResult == ").append(index + 1)
+-                  .append(") return ardiffResult[").append(index).append("];\n");
++                  .append(") return ardiffResult != null && ardiffResult.length > ").append(index)
++                  .append(" ? ardiffResult[").append(index).append("] : 0;\n");
++            }
++        } else if (projectsState) {
++            ab.append("if (UnpArrayResult <= 0) return ardiffResult;\n");
++        }
++        if (projectsState) {
++            // The wrapper retains the caller's references even if the callee reassigns its parameters.
++            int selector = FIRST_INT_ARRAY_MUTATION_SELECTOR;
++            for (String array : observedArrays) {
++                for (int index = 0; index < array1DLen; index++) {
++                    ab.append("if (UnpArrayResult == ").append(selector++)
++                      .append(") return ").append(array).append(".length > ").append(index)
++                      .append(" ? ").append(array).append('[').append(index).append("] : 0;\n");
++                }
+             }
+             wrapperBody = "return 0;\n";
+         }
+@@ -866,8 +889,8 @@
+             } else { mainProcedure += valueBasedOnType(paramType) + ","; }
+         }
+         numParameters = methodParams.length;
+-        if (projectsIntArray)
+-            mainProcedure += "0";  // array result projection selector
++        if (projectsState)
++            mainProcedure += "0";  // return value or post-call array projection selector
+         else if (methodParams != null && methodParams.length > 0)
+             mainProcedure = mainProcedure.substring(0, mainProcedure.length() - 1);
+         else
+--- a/pipeline/ardiff_runner.py
++++ b/pipeline/ardiff_runner.py
+@@ -14,6 +14,10 @@
+     ARDIFF_IMPLEMENTATION_DIR, ARDIFF_Z3_LIB_DIR,
+     WORKSPACE_DIR, COMPILE_TIMEOUT, BASE_DIR
+ )
++
++_INPUT_ARRAY_LENGTH = 3
++_FIRST_MUTATION_SELECTOR = 5  # Instrumentation.FIRST_INT_ARRAY_MUTATION_SELECTOR
++_TARGET_SIGNATURE = re.compile(r'\bstatic\s+([\w<>\[\],.\s]+?)\s+\w+\s*\(([^)]*)\)')
+ 
+ # Collection types that require java.util.* to compile
+ _JAVA_UTIL_TYPES = {
+@@ -443,6 +447,7 @@
+         # range [-100, 100]; a bound below that cuts paths, which ARDiff now
+         # reports as UNKNOWN instead of using an incomplete summary.
+         '--b', '120',
++        '--len', str(_INPUT_ARRAY_LENGTH),
+     ]
+     if precondition:
+         cmd += ['--pre', precondition]
+@@ -577,11 +582,11 @@
+ 
+ def _target_parameters(java_code: str) -> list:
+     """(type, name) pairs of the first method (the analyzed target, see clean_for_ardiff)."""
+-    m = re.search(r'static\s+[\w<>\[\],.\s]+?\s+\w+\s*\(([^)]*)\)', java_code)
+-    if not m or not m.group(1).strip():
++    m = _TARGET_SIGNATURE.search(java_code)
++    if not m or not m.group(2).strip():
+         return []
+     params, depth, cur = [], 0, ""
+-    for ch in m.group(1):
++    for ch in m.group(2):
+         depth += {"<": 1, ">": -1}.get(ch, 0)
+         if ch == "," and depth == 0:
+             params.append(cur); cur = ""
+@@ -663,14 +668,18 @@
+         return str(int(v)) if isinstance(v, (int, float)) and float(v).is_integer() else str(v)
+ 
+     parts = []
+-    for i, (typ, name) in enumerate(_target_parameters(java_code)):
++    array_names = []
++    parameters = _target_parameters(java_code)
++    for i, (typ, name) in enumerate(parameters):
+         name = re.sub(r'(?<!\w)_localArr(?!\w)', 'arr', name)  # undo _rename_local_arr
++        if typ == 'int[]':
++            array_names.append(name)
+         if typ.endswith('[][]'):
+             rows = [[fmt(values.get(f'Unp{i}_{r}_{c}'), typ) for c in range(2)] for r in range(2)]
+             parts.append(f"{name} = {{{', '.join('{' + ', '.join(r) + '}' for r in rows)}}}")
+         elif typ.endswith('[]'):
+             sel = values.get(f'Unp{i}_len') or 0
+-            length = 0 if sel <= 0 else (int(sel) if sel < 3 else 3)
++            length = max(0, min(int(sel), _INPUT_ARRAY_LENGTH))
+             elems = [fmt(values.get(f'Unp{i}_{k}'), typ) for k in range(length)]
+             parts.append(f"{name} = {{{', '.join(elems)}}}")
+         else:
+@@ -682,14 +691,24 @@
+         behaviour = f"throws {_EXCEPTION_NAMES.get(int(exc), 'an exception')}"
+     elif 'UnpArrayResult' in values and 'Ret' in values:
+         selector, projected_value = int(values['UnpArrayResult']), int(values['Ret'])
+-        if selector <= 0:
++        signature = _TARGET_SIGNATURE.search(java_code)
++        return_type = re.sub(r'\s+', '', signature.group(1)) if signature else None
++        if selector >= _FIRST_MUTATION_SELECTOR:
++            array_slot, index = divmod(selector - _FIRST_MUTATION_SELECTOR, _INPUT_ARRAY_LENGTH)
++            behaviour = (f'leaves input array {array_names[array_slot]} with value '
++                         f'{projected_value} at index {index}' if array_slot < len(array_names) else None)
++        elif selector <= 0 and return_type == 'int':
++            behaviour = f'returns {projected_value}'
++        elif selector <= 0 and return_type == 'int[]':
+             behaviour = ('returns null' if projected_value == -1
+                          else f'returns an array of length {projected_value}')
+-        elif projected_value == 0:
++        elif 0 < selector < _FIRST_MUTATION_SELECTOR and projected_value == 0:
+             behaviour = (f'has a zero or missing element at index {selector - 1} '
+                          'in the returned array')
++        elif 0 < selector < _FIRST_MUTATION_SELECTOR:
++            behaviour = f'returns an array with element {projected_value} at index {selector - 1}'
+         else:
+-            behaviour = f'returns an array with element {projected_value} at index {selector - 1}'
++            behaviour = None
+     else:
+         behaviour = f"returns {fmt(values.get('Ret'), 'double' if isinstance(values.get('Ret'), float) else 'int')}"
+     return {"counterexample_input": ", ".join(parts) if parts else "(no parameters)",
+--- a/README.md
++++ b/README.md
+@@ -342,8 +342,12 @@
+   element values, for lengths up to 4. The comparison uses concrete
+   symbolic execution of the method body and the existing bounded input model.
+   A reachable longer result yields `UNKNOWN`. Other array return types and
+-  `void` remain unsupported. The result comparison observes array values,
+-  while caller-visible mutations and object identity are outside its scope.
++  `void` remain unsupported.
++- For methods returning `int` or `int[]`, ARDiff and DSE also compare the
++  elements of caller-visible `int[]` arguments after normal completion.
++  The wrapper constructs distinct non-null input arrays within the existing
++  length bound (0 through 3 by default). Aliased arguments, object identity,
++  and mutations on exceptional exits are outside this observation model.
+ 
+ ---
+ 
+@@ -374,7 +378,7 @@
+ 
+ ---
+ 
+-### Verifying bounded `int[]` returns on Windows
++### Verifying bounded `int[]` returns and input mutations on Windows
+ 
+ Run from the repository root in PowerShell after setting `JAVA_HOME` to JDK 8.
+ 
+@@ -398,7 +402,7 @@
+ } finally {
+     Pop-Location
+ }
+-python -m unittest discover -s tests -p test_ardiff_int_array_returns.py -v
++python -m unittest discover -s tests -p 'test_ardiff_int_array*.py' -v
+ ```
+ 
+ ## Credits
+--- /dev/null
++++ b/tests/test_ardiff_int_array_mutations.py
+@@ -0,0 +1,64 @@
++"""Integration cases for caller-visible int[] state after normal completion."""
++import re
++import subprocess
++import tempfile
++import unittest
++from pathlib import Path
++
++from config import JAVA_PATH, JAVAC_PATH, WORKSPACE_DIR
++from pipeline.ardiff_runner import cleanup_ardiff_workspace, run_ardiff
++
++
++class IntArrayMutationTests(unittest.TestCase):
++    def compare(self, first, second, expected, params="int[] arr", return_type="int"):
++        def source(body):
++            return f"class Solution {{\npublic {return_type} snippet({params}) {{\n{body}\n}}\n}}"
++
++        task_id = f"int_array_mutation_{self._testMethodName}"
++        self.addCleanup(cleanup_ardiff_workspace, task_id)
++        result = run_ardiff(source(first), source(second), task_id, 0, target_method="snippet")
++        self.assertIs(result["equivalent"], expected, result.get("raw_output"))
++        return result
++
++    def test_equal_returns_with_different_mutations(self):
++        result = self.compare("if (arr.length > 0) { arr[0] = 17; }\nreturn 0;",
++                              "return 0;", False)
++        behaviour = result["counterexample_first_behaviour"]
++        self.assertRegex(behaviour, r"leaves input array \w+ with value 17 at index 0")
++        witness = re.fullmatch(r"\w+ = (\{[-\d, ]+\})", result["counterexample_input"])
++        self.assertIsNotNone(witness)
++        with tempfile.TemporaryDirectory(dir=WORKSPACE_DIR) as directory:
++            path = Path(directory) / "Replay.java"
++            path.write_text(
++                "public class Replay {\n"
++                "  static int first(int[] arr) { if (arr.length > 0) { arr[0] = 17; } return 0; }\n"
++                "  static int second(int[] arr) { return 0; }\n"
++                f"  public static void main(String[] args) {{ int[] first = {witness.group(1)};\n"
++                "    int[] second = first.clone();\n"
++                "    if (first(first) != second(second) || java.util.Arrays.equals(first, second))\n"
++                "        throw new AssertionError();\n"
++                "  }\n"
++                "}\n", encoding="utf-8",
++            )
++            subprocess.run([JAVAC_PATH, str(path)], check=True, timeout=30)
++            subprocess.run([JAVA_PATH, "-cp", directory, "Replay"], check=True, timeout=15)
++
++    def test_parameter_reassignment_is_local(self):
++        self.compare("arr = new int[]{17};\nreturn 0;",
++                     "return 0;", True)
++
++    def test_scalar_return_difference_is_reported_as_scalar(self):
++        result = self.compare("return 1;", "return 2;", False)
++        self.assertEqual(result["counterexample_first_behaviour"], "returns 1")
++
++    def test_mutation_of_second_input_with_array_return(self):
++        result = self.compare(
++            "if (second.length > 0) { second[0] = 17; }\nreturn new int[0];",
++            "return new int[0];", False, "int[] first, int[] second", "int[]",
++        )
++        self.assertEqual(result["counterexample_first_behaviour"],
++                         "leaves input array second with value 17 at index 0")
++
++
++if __name__ == "__main__":
++    unittest.main()

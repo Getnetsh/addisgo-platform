@@ -1,0 +1,247 @@
+--- a/ARDiff/Implementation/src/main/java/GradDiff/GradDiff.java
++++ b/ARDiff/Implementation/src/main/java/GradDiff/GradDiff.java
+@@ -12,6 +12,10 @@
+ package GradDiff;
+ 
+ import DSE.DSE;
++import com.github.javaparser.JavaToken;
++import com.github.javaparser.StaticJavaParser;
++import com.github.javaparser.ast.CompilationUnit;
++import com.github.javaparser.ast.body.TypeDeclaration;
+ import com.google.common.collect.MapDifference;
+ import com.google.common.collect.Maps;
+ import com.microsoft.z3.*;
+@@ -173,17 +177,31 @@
+                 .collect(Collectors.joining(", ", "(", ")"));
+     }
+ 
+-    /** Same source text up to whitespace and each file's own class name. */
++    /** Compare Java tokens, ignoring layout and the generated top-level class name. */
+     static boolean syntacticallyIdentical(String path1, String path2) throws IOException {
+         return normalizedSource(path1).equals(normalizedSource(path2));
+     }
+ 
+-    private static String normalizedSource(String path) throws IOException {
+-        String file = new File(path).getName();
+-        String className = file.endsWith(".java") ? file.substring(0, file.length() - 5) : file;
+-        String src = new String(java.nio.file.Files.readAllBytes(new File(path).toPath()));
+-        return src.replaceAll("\\b" + java.util.regex.Pattern.quote(className) + "\\b", "\u0000CLASS")
+-                  .replaceAll("\\s+", " ").trim();
++    private static List<String> normalizedSource(String path) throws IOException {
++        File file = new File(path);
++        String filename = file.getName();
++        String className = filename.endsWith(".java") ? filename.substring(0, filename.length() - 5) : filename;
++        CompilationUnit unit = StaticJavaParser.parse(file);
++        JavaToken declarationName = null;
++        for (TypeDeclaration<?> type : unit.getTypes()) {
++            if (type.getNameAsString().equals(className)) {
++                declarationName = type.getName().getTokenRange().get().getBegin();
++                break;
++            }
++        }
++        List<String> tokens = new ArrayList<>();
++        for (JavaToken token : unit.getTokenRange().get()) {
++            if (!token.getCategory().isWhitespaceOrComment()) {
++                // Leave every literal and every use of the class name in the body intact.
++                tokens.add(token == declarationName ? "<generated-class-name>" : token.getText());
++            }
++        }
++        return tokens;
+     }
+ 
+     /**
+--- a/README.md
++++ b/README.md
+@@ -265,6 +265,23 @@
+ | `LCMP` pushed the comparison result before the branch choice (path and constraints disagreed) | push after the choice | `LCMP.java` (jpf-symbc) |
+ | Array-theory mode lost symbolic element values and emitted store terms the parser mistranslated | concrete-length arrays with exact index case-splits | `SymbolicExecutionRunner.java` |
+ 
++### Comparison integrity
++
++The identical-source shortcut compares Java tokens and ignores formatting
++and the generated top-level declaration name. Literal contents and uses of
++the class name inside method bodies remain part of the comparison.
++
++Clustering treats an equivalent path and a direct non-equivalent verdict for
++the same candidates as contradictory evidence. The pipeline records the
++conflicting pair indices and the original pair outputs, then skips repair for
++that task. A pair with an `UNKNOWN` verdict can still be connected by a chain
++of equivalence proofs on the same modeled domain. Successful repairs produce
++separate output files alongside the original pair verdicts.
++
++```powershell
++python -m unittest discover -s tests -p test_ardiff_comparison_integrity.py -v
++```
++
+ ### Coverage improvements (fewer `UNKNOWN` / crashes)
+ 
+ - Shifts `<<`, `>>`, `>>>` and bitwise `&`, `|`, `^` with a constant operand,
+--- a/pipeline/cluster_builder.py
++++ b/pipeline/cluster_builder.py
+@@ -128,8 +128,19 @@
+                     for l in lines[-3:]:
+                         print("      " + l)
+ 
+-    raw_groups = uf.groups()
+-    raw_groups.sort(key=lambda g: -len(g))
++    conflicts = [
++        {"i": pair["i"], "j": pair["j"]}
++        for pair in pairs
++        if pair["equivalent"] is False and uf.find(pair["i"]) == uf.find(pair["j"])
++    ]
++    conflicting_roots = {uf.find(pair["i"]) for pair in conflicts}
++    raw_groups = []
++    for group in uf.groups():
++        if uf.find(group[0]) in conflicting_roots:
++            raw_groups.extend([index] for index in group)
++        else:
++            raw_groups.append(group)
++    raw_groups.sort(key=lambda group: (-len(group), group[0]))
+ 
+     clusters = []
+     for cluster_id, indices in enumerate(raw_groups):
+@@ -148,6 +159,7 @@
+         "n_programs": n,
+         "n_clusters": len(clusters),
+         "n_errors":   n_errors,
++        "conflicts":  conflicts,
+     }
+ 
+ 
+--- a/run_pipeline.py
++++ b/run_pipeline.py
+@@ -182,17 +182,19 @@
+                 )
+ 
+             # ── Step 4: Feedback loop ───────────────────────────────
++            conflicts = cluster_result["conflicts"]
++            if conflicts:
++                task_record["comparison_conflicts"] = conflicts
++                task_record["cluster_pairs"] = cluster_result["pairs"]
++                raise ValueError(f"Contradictory ARDiff verdicts. Conflicting pairs: {len(conflicts)}. Repair skipped.")
++
+             print(f"  🔁 Running feedback loop...")
+             final_results = run_feedback_loop(cluster_result["clusters"], task,
+                                               max_iterations=MAX_ITERATIONS,
+                                               pairs=cluster_result["pairs"])
+ 
+             # ── Step 5: Update ARDiff output files after feedback ───
+-            # For each minority cluster:
+-            #   - If fixed to EQUIVALENT → replace the old NON-EQUIVALENT/UNCLEAR
+-            #     file with a new EQUIVALENT file (shows the final resolved state)
+-            #   - If still failing → keep the original file as-is
+-            #
++            # Preserve the original comparisons and write successful repair verdicts separately.
+             # The majority cluster's representative is NOT always program index 0 —
+             # clusters are ordered by size (descending), not by original program index,
+             # so we must look up the true majority index rather than assume 0.
+@@ -203,8 +205,6 @@
+                     continue  # skip majority cluster
+ 
+                 raw    = r.get("final_raw_output", "")
+-                status = r.get("final_ardiff_status", "UNKNOWN")
+-                ce     = r.get("final_counterexample", "")
+ 
+                 # The cluster representative is program at index cluster["indices"][0]
+                 prog_idx = cluster_result["clusters"][r["cluster_id"]]["indices"][0]
+@@ -214,14 +214,6 @@
+                 pair_lo, pair_hi = sorted((majority_idx, prog_idx))
+ 
+                 if r["passed"]:
+-                    # Fixed to EQUIVALENT — replace the old file with EQUIVALENT result
+-                    # Remove old NON-EQUIVALENT / UNCLEAR file if it exists
+-                    for old_verdict in ("NON-EQUIVALENT", "UNCLEAR"):
+-                        old_fname = f"pair_{pair_lo}_{pair_hi}_{old_verdict}.txt"
+-                        old_path  = os.path.join(ardiff_dir, old_fname)
+-                        if os.path.exists(old_path):
+-                            os.remove(old_path)
+-                    # Write new EQUIVALENT file
+                     new_fname = f"pair_{pair_lo}_{pair_hi}_EQUIVALENT_fixed_iter{r['iterations']}.txt"
+                     write_ardiff_file(
+                         path=os.path.join(ardiff_dir, new_fname),
+--- /dev/null
++++ b/tests/test_ardiff_comparison_integrity.py
+@@ -0,0 +1,83 @@
++"""Regression cases for comparison verdicts and their use in clustering."""
++
++import tempfile
++import unittest
++from pathlib import Path
++from unittest.mock import patch
++
++import run_pipeline
++from config import WORKSPACE_DIR
++from pipeline.ardiff_runner import cleanup_ardiff_workspace, run_ardiff
++from pipeline.cluster_builder import build_clusters
++
++
++def verdict(value):
++    return {"equivalent": value, "error": "unsupported" if value is None else None,
++            "raw_output": f"test verdict {value}", "counterexample": None}
++
++
++class ComparisonIntegrityTests(unittest.TestCase):
++    def test_fast_path_preserves_string_literal_whitespace(self):
++        first = 'class Solution {\n public int snippet() { return "a b".length(); }\n}'
++        second = first.replace("a b", "a  b")
++        task_id = "comparison_integrity_literal"
++        self.addCleanup(cleanup_ardiff_workspace, task_id)
++        result = run_ardiff(first, second, task_id, 0, target_method="snippet")
++        self.assertIs(result["equivalent"], False, result["raw_output"] or result["error"])
++
++    def test_fast_path_ignores_java_layout(self):
++        first = "class Solution {\n public int snippet(int x) { return x + 1; }\n}"
++        second = first.replace("x + 1", "x+1")
++        task_id = "comparison_integrity_layout"
++        self.addCleanup(cleanup_ardiff_workspace, task_id)
++        result = run_ardiff(first, second, task_id, 0, target_method="snippet")
++        self.assertIs(result["equivalent"], True, result["raw_output"])
++        self.assertIn("syntactically identical", result["raw_output"])
++
++    def test_unknown_does_not_invalidate_transitive_equivalence(self):
++        with patch("pipeline.cluster_builder.run_ardiff",
++                   side_effect=[verdict(True), verdict(None), verdict(True)]):
++            result = build_clusters(["a", "b", "c"], "comparison_integrity_transitivity")
++        self.assertEqual([cluster["indices"] for cluster in result["clusters"]], [[0, 1, 2]])
++        self.assertEqual(result["conflicts"], [])
++
++    def test_conflict_keeps_evidence_and_blocks_repair(self):
++        Path(WORKSPACE_DIR).mkdir(parents=True, exist_ok=True)
++        with tempfile.TemporaryDirectory(dir=WORKSPACE_DIR) as directory:
++            with patch.object(run_pipeline, "RESULTS_DIR", directory), \
++                    patch.object(run_pipeline, "LOGS_DIR", str(Path(directory) / "logs")), \
++                    patch.object(run_pipeline, "generate_programs", return_value=["a", "b", "c"]), \
++                    patch("pipeline.cluster_builder.run_ardiff",
++                          side_effect=[verdict(True), verdict(False), verdict(True)]), \
++                    patch.object(run_pipeline, "run_feedback_loop") as repair:
++                summary, records = run_pipeline.run_pipeline(task_ids=["Java/1"], n_programs=3)
++            repair.assert_not_called()
++            self.assertEqual(summary["tasks_failed"], 1)
++            self.assertEqual(records[0]["comparison_conflicts"], [{"i": 0, "j": 2}])
++            self.assertEqual(len(records[0]["cluster_pairs"]), 3)
++            self.assertEqual(len(list(Path(directory).rglob("pair_*.txt"))), 3)
++
++
++    def test_successful_repair_preserves_initial_pair_output(self):
++        repair_results = [
++            {"cluster_id": 0, "size": 1, "passed": True, "iterations": 0, "final_program": "a"},
++            {"cluster_id": 1, "size": 1, "passed": True, "iterations": 1, "final_program": "a",
++             "final_raw_output": "repaired comparison"},
++        ]
++        Path(WORKSPACE_DIR).mkdir(parents=True, exist_ok=True)
++        with tempfile.TemporaryDirectory(dir=WORKSPACE_DIR) as directory:
++            with patch.object(run_pipeline, "RESULTS_DIR", directory), \
++                    patch.object(run_pipeline, "LOGS_DIR", str(Path(directory) / "logs")), \
++                    patch.object(run_pipeline, "generate_programs", return_value=["a", "b"]), \
++                    patch("pipeline.cluster_builder.run_ardiff", return_value=verdict(False)), \
++                    patch.object(run_pipeline, "run_feedback_loop", return_value=repair_results):
++                summary, _ = run_pipeline.run_pipeline(task_ids=["Java/1"], n_programs=2)
++            self.assertEqual(summary["tasks_completed"], 1)
++            original, = Path(directory).rglob("pair_0_1_NON-EQUIVALENT.txt")
++            repaired, = Path(directory).rglob("pair_0_1_EQUIVALENT_fixed_iter1.txt")
++            self.assertIn("test verdict False", original.read_text(encoding="utf-8"))
++            self.assertIn("repaired comparison", repaired.read_text(encoding="utf-8"))
++
++
++if __name__ == "__main__":
++    unittest.main()

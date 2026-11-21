@@ -1,0 +1,37 @@
+[
+  {
+    "task_id": "Java/0",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Given two integers a and b, return their sum.\n\n    Examples:\n    target(1, 2) -> 3\n    target(10, 20) -> 30\n    target(-5, 5) -> 0\n    */\n    public int target(int a, int b) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int a, int b) {\n",
+    "canonical_solution": "        return a + b;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(1, 2) == 3 : \"Test 1 failed\";\n        assert sol.target(10, 20) == 30 : \"Test 2 failed\";\n        assert sol.target(-5, 5) == 0 : \"Test 3 failed\";\n        assert sol.target(0, 0) == 0 : \"Test 4 failed\";\n        assert sol.target(-3, -7) == -10 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/2",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Given a non-negative integer n, count and return the number of digits in n.\n\n    Examples:\n    target(0) -> 1\n    target(5) -> 1\n    target(123) -> 3\n    target(9999) -> 4\n    */\n    public int target(int n) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int n) {\n",
+    "canonical_solution": "        if (n == 0) return 1;\n        int count = 0;\n        while (n > 0) {\n            count++;\n            n = n / 10;\n        }\n        return count;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(0) == 1 : \"Test 1 failed\";\n        assert sol.target(5) == 1 : \"Test 2 failed\";\n        assert sol.target(123) == 3 : \"Test 3 failed\";\n        assert sol.target(9999) == 4 : \"Test 4 failed\";\n        assert sol.target(10) == 2 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/3",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Given an integer n, return the absolute value of n.\n\n    Examples:\n    target(5) -> 5\n    target(-3) -> 3\n    target(0) -> 0\n    */\n    public int target(int n) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int n) {\n",
+    "canonical_solution": "        if (n < 0) return -n;\n        return n;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(5) == 5 : \"Test 1 failed\";\n        assert sol.target(-3) == 3 : \"Test 2 failed\";\n        assert sol.target(0) == 0 : \"Test 3 failed\";\n        assert sol.target(-100) == 100 : \"Test 4 failed\";\n        assert sol.target(42) == 42 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/4",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Given two integers a and b, return the larger of the two.\n\n    Examples:\n    target(3, 7) -> 7\n    target(10, 2) -> 10\n    target(5, 5) -> 5\n    */\n    public int target(int a, int b) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int a, int b) {\n",
+    "canonical_solution": "        if (a > b) return a;\n        return b;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(3, 7) == 7 : \"Test 1 failed\";\n        assert sol.target(10, 2) == 10 : \"Test 2 failed\";\n        assert sol.target(5, 5) == 5 : \"Test 3 failed\";\n        assert sol.target(-1, -5) == -1 : \"Test 4 failed\";\n        assert sol.target(0, 1) == 1 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/5",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Given an integer n, return the factorial of n.\n    Assume n >= 0 and n <= 10.\n\n    Examples:\n    target(0) -> 1\n    target(1) -> 1\n    target(5) -> 120\n    */\n    public int target(int n) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int n) {\n",
+    "canonical_solution": "        int result = 1;\n        for (int i = 2; i <= n; i++) {\n            result = result * i;\n        }\n        return result;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(0) == 1 : \"Test 1 failed\";\n        assert sol.target(1) == 1 : \"Test 2 failed\";\n        assert sol.target(5) == 120 : \"Test 3 failed\";\n        assert sol.target(3) == 6 : \"Test 4 failed\";\n        assert sol.target(4) == 24 : \"Test 5 failed\";\n    }\n}"
+  }
+]

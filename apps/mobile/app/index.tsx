@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Image,
   ImageBackground,
   Pressable,
   ScrollView,
@@ -16,13 +17,25 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { styles } from "./styles";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
+import * as ImagePicker from "expo-image-picker";
 import {
-  createDemoBooking,
-  createDemoSeatHold,
-  createDemoSession,
+  createBooking,
+  createSeatHold,
+  cancelBooking,
   isApiConfigured,
+  loadBookingTracking,
+  loadBookings,
+  loadNotifications,
+  loadRiderProfile,
   loadTrips,
-  releaseDemoSeatHold,
+  markNotificationRead,
+  releaseSeatHold,
+  requestPhoneOtp,
+  requestRefundReview,
+  updateRiderProfile,
+  type RiderProfile,
+  uploadRiderAvatar,
+  verifyPhoneOtp,
 } from "./api";
 
 import {
@@ -55,6 +68,7 @@ import {
   longTrips,
   languageKey,
   recentSearchesKey,
+  tripRemindersKey,
   riderProfileKey,
   notificationsKey,
   notificationSettingsKey,
@@ -67,6 +81,7 @@ import {
 import { gold, green } from "./theme";
 import type {
   AppNotification,
+  LiveTripTracking,
   Service,
   Tab,
   Ticket,
@@ -128,13 +143,14 @@ export default function Home() {
   const [tab, setTab] = useState<Tab>("Home");
   const [signedIn, setSignedIn] = useState(false);
   const [phone, setPhone] = useState("+251");
+  const [otp, setOtp] = useState("");
+  const [otpRequested, setOtpRequested] = useState(false);
   const [signInVisible, setSignInVisible] = useState(false);
   const [selectedTrip, setSelectedTrip] = useState<Trip | null>(null);
   const [selectedSeats, setSelectedSeats] = useState<string[]>([]);
-  const [seatHold, setSeatHold] = useState<{
-    token: string;
-    expiresAt: string;
-  } | null>(null);
+  const [seatHolds, setSeatHolds] = useState<
+    Record<string, { token: string; expiresAt: string }>
+  >({});
   const [holdingSeat, setHoldingSeat] = useState(false);
   const [searchComplete, setSearchComplete] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -147,6 +163,8 @@ export default function Home() {
   const [paymentVisible, setPaymentVisible] = useState(false);
   const [confirmedTicket, setConfirmedTicket] = useState<Ticket | null>(null);
   const [tickets, setTickets] = useState<Ticket[]>([]);
+  const [tripReminders, setTripReminders] = useState<string[]>([]);
+  const [tripsView, setTripsView] = useState<"upcoming" | "history">("upcoming");
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [notificationsVisible, setNotificationsVisible] = useState(false);
   const [notificationSettings, setNotificationSettings] =
@@ -158,12 +176,14 @@ export default function Home() {
   const [editingContact, setEditingContact] = useState(false);
   const [profilePanel, setProfilePanel] = useState<ProfilePanel>(null);
   const [riderName, setRiderName] = useState("");
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [draftRiderName, setDraftRiderName] = useState("");
   const [remoteTrips, setRemoteTrips] = useState<Trip[]>([]);
   const [apiStatus, setApiStatus] = useState<
     "checking" | "connected" | "local" | "offline"
   >(isApiConfigured() ? "checking" : "local");
-  const [demoUserId, setDemoUserId] = useState<string | null>(null);
+  const [accessToken, setAccessToken] = useState<string | null>(null);
   const [from, setFrom] = useState("Megenagna");
   const [to, setTo] = useState("Mexico Square");
   const [locationField, setLocationField] = useState<"from" | "to" | null>(
@@ -171,6 +191,9 @@ export default function Home() {
   );
   const [detailTicket, setDetailTicket] = useState<Ticket | null>(null);
   const [trackingTicket, setTrackingTicket] = useState<Ticket | null>(null);
+  const [liveTracking, setLiveTracking] = useState<LiveTripTracking | null>(null);
+  const [trackingLoading, setTrackingLoading] = useState(false);
+  const [trackingError, setTrackingError] = useState<string | null>(null);
   const [language, setLanguage] = useState<"en" | "am">("en");
   const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>(
     defaultSavedPlaces,
@@ -239,58 +262,84 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    const heldSeat = selectedSeats[0];
-    if (!seatHold || !heldSeat) return;
-
-    const expiresAt = new Date(seatHold.expiresAt).getTime();
-    const remainingMs = expiresAt - Date.now();
-    const holdToken = seatHold.token;
-    const expiryKey = `${holdToken}:expired`;
-    const warningKey = `${holdToken}:warning`;
-
-    const expireHold = () => {
-      if (notifiedSeatHoldEvents.current.has(expiryKey)) return;
-      notifiedSeatHoldEvents.current.add(expiryKey);
-      setSeatHold((current) =>
-        current?.token === holdToken ? null : current,
-      );
-      setSelectedSeats([]);
-      setPaymentVisible(false);
-      addNotification({
-        title: "Seat hold expired",
-        message: `Seat ${heldSeat} was released because payment was not completed in time.`,
-        tone: "warning",
-      });
-      if (demoUserId && isApiConfigured()) {
-        void releaseDemoSeatHold({ userId: demoUserId, holdToken });
-      }
-    };
-
-    if (!Number.isFinite(expiresAt) || remainingMs <= 0) {
-      expireHold();
+    if (!trackingTicket?.bookingId || !accessToken || !isApiConfigured()) {
+      setLiveTracking(null);
       return;
     }
-
-    const warningTimer = setTimeout(() => {
-      if (notifiedSeatHoldEvents.current.has(warningKey)) return;
-      notifiedSeatHoldEvents.current.add(warningKey);
-      addNotification({
-        title: "Seat hold ending soon",
-        message: `Seat ${heldSeat} will be released in one minute. Complete payment to keep it.`,
-        tone: "warning",
-      });
-    }, Math.max(0, remainingMs - 60_000));
-    const expiryTimer = setTimeout(expireHold, remainingMs);
-
-    return () => {
-      clearTimeout(warningTimer);
-      clearTimeout(expiryTimer);
+    let active = true;
+    const refreshTracking = async () => {
+      setTrackingLoading(true);
+      try {
+        const nextTracking = await loadBookingTracking(
+          accessToken,
+          trackingTicket.bookingId!,
+        );
+        if (active) {
+          setLiveTracking(nextTracking);
+          setTrackingError(null);
+        }
+      } catch (error) {
+        if (active) {
+          setTrackingError(
+            error instanceof Error ? error.message : "Live tracking is unavailable.",
+          );
+        }
+      } finally {
+        if (active) setTrackingLoading(false);
+      }
     };
-  }, [demoUserId, seatHold, selectedSeats]);
+    void refreshTracking();
+    const interval = setInterval(() => void refreshTracking(), 30_000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, [accessToken, trackingTicket?.bookingId]);
+
+  useEffect(() => {
+    const timers = Object.entries(seatHolds).flatMap(([seat, hold]) => {
+      const expiresAt = new Date(hold.expiresAt).getTime();
+      const remainingMs = expiresAt - Date.now();
+      const expiryKey = `${hold.token}:expired`;
+      const warningKey = `${hold.token}:warning`;
+      const expireHold = () => {
+        if (notifiedSeatHoldEvents.current.has(expiryKey)) return;
+        notifiedSeatHoldEvents.current.add(expiryKey);
+        setSeatHolds((current) => {
+          const { [seat]: _expiredHold, ...remaining } = current;
+          return remaining;
+        });
+        setSelectedSeats((current) => current.filter((item) => item !== seat));
+        addNotification({
+          title: "Seat hold expired",
+          message: `Seat ${seat} was released because payment was not completed in time.`,
+          tone: "warning",
+        });
+        if (accessToken && isApiConfigured()) {
+          void releaseSeatHold({ accessToken, holdToken: hold.token });
+        }
+      };
+      if (!Number.isFinite(expiresAt) || remainingMs <= 0) {
+        expireHold();
+        return [];
+      }
+      const warningTimer = setTimeout(() => {
+        if (notifiedSeatHoldEvents.current.has(warningKey)) return;
+        notifiedSeatHoldEvents.current.add(warningKey);
+        addNotification({
+          title: "Seat hold ending soon",
+          message: `Seat ${seat} will be released in one minute. Complete payment to keep it.`,
+          tone: "warning",
+        });
+      }, Math.max(0, remainingMs - 60_000));
+      return [warningTimer, setTimeout(expireHold, remainingMs)];
+    });
+    return () => timers.forEach(clearTimeout);
+  }, [accessToken, seatHolds]);
 
   async function restoreRiderData() {
     try {
-      const [storedTickets, storedRider, storedNotifications, storedPlaces, storedNotificationSettings, storedEmergencyContact, storedLanguage, storedProfile, storedRecentSearches] =
+      const [storedTickets, storedRider, storedNotifications, storedPlaces, storedNotificationSettings, storedEmergencyContact, storedLanguage, storedProfile, storedRecentSearches, storedTripReminders] =
         await AsyncStorage.multiGet([
           ticketsKey,
           riderKey,
@@ -301,9 +350,14 @@ export default function Home() {
           languageKey,
           riderProfileKey,
           recentSearchesKey,
+          tripRemindersKey,
         ]);
       if (storedTickets[1])
         setTickets(JSON.parse(storedTickets[1]) as Ticket[]);
+      if (storedTripReminders[1]) {
+        const savedReminders = JSON.parse(storedTripReminders[1]) as string[];
+        if (Array.isArray(savedReminders)) setTripReminders(savedReminders);
+      }
       if (storedNotifications[1]) {
         const savedNotifications = JSON.parse(
           storedNotifications[1],
@@ -315,11 +369,15 @@ export default function Home() {
       if (storedRider[1]) {
         const rider = JSON.parse(storedRider[1]) as {
           phone: string;
-          userId?: string;
+        userId?: string;
+        accessToken?: string;
         };
         setPhone(rider.phone);
-        setDemoUserId(rider.userId ?? null);
-        setSignedIn(true);
+        setAccessToken(rider.accessToken ?? null);
+        setSignedIn(Boolean(rider.accessToken));
+        if (rider.accessToken && isApiConfigured()) {
+          void syncAccountData(rider.accessToken);
+        }
       }
       if (storedPlaces[1]) {
         const places = JSON.parse(storedPlaces[1]) as SavedPlace[];
@@ -374,6 +432,94 @@ export default function Home() {
     await AsyncStorage.setItem(ticketsKey, JSON.stringify(nextTickets));
   }
 
+  async function syncAccountData(token: string) {
+    const [bookingResult, notificationResult, profileResult] = await Promise.allSettled([
+      loadBookings(token),
+      loadNotifications(token),
+      loadRiderProfile(token),
+    ]);
+    if (bookingResult.status === "fulfilled") {
+      await saveTickets(bookingResult.value);
+    }
+    if (notificationResult.status === "fulfilled") {
+      setNotifications(notificationResult.value);
+      await AsyncStorage.setItem(
+        notificationsKey,
+        JSON.stringify(notificationResult.value),
+      );
+    }
+    if (profileResult.status === "fulfilled") {
+      applyRemoteProfile(profileResult.value);
+    }
+  }
+
+  function applyRemoteProfile(profile: RiderProfile) {
+    if (profile.full_name) {
+      setRiderName(profile.full_name);
+      void AsyncStorage.setItem(riderProfileKey, JSON.stringify({ name: profile.full_name }));
+    }
+    setAvatarUrl(profile.avatar_url ?? null);
+    if (profile.emergency_name && profile.emergency_phone) {
+      const contact = { name: profile.emergency_name, phone: profile.emergency_phone };
+      setEmergencyContact(contact);
+      void AsyncStorage.setItem(emergencyContactKey, JSON.stringify(contact));
+    }
+    const preferredLanguage = profile.preferred_language === "Amharic" ? "am" : "en";
+    setLanguage(preferredLanguage);
+    void AsyncStorage.setItem(languageKey, preferredLanguage);
+    const settings = {
+      bookingUpdates: profile.payment_alerts,
+      departureReminders: profile.trip_alerts,
+      seatHoldReminders: profile.service_alerts,
+    };
+    setNotificationSettings(settings);
+    void AsyncStorage.setItem(notificationSettingsKey, JSON.stringify(settings));
+  }
+
+  function persistProfile(updates: Partial<RiderProfile>) {
+    if (!accessToken || !isApiConfigured()) return;
+    void updateRiderProfile(accessToken, updates).catch(() => undefined);
+  }
+
+  async function pickProfilePhoto() {
+    if (!signedIn || !accessToken) {
+      setSignInVisible(true);
+      return;
+    }
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert("Photo access needed", "Allow photo access to choose a profile image.");
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      allowsEditing: true,
+      aspect: [1, 1],
+      base64: true,
+      quality: 0.65,
+    });
+    if (result.canceled || !result.assets[0]?.base64) return;
+    const mimeType = result.assets[0].mimeType;
+    const contentType = mimeType === "image/png" || mimeType === "image/webp"
+      ? mimeType
+      : "image/jpeg";
+    setUploadingAvatar(true);
+    try {
+      const profile = await uploadRiderAvatar(
+        accessToken,
+        result.assets[0].base64,
+        contentType,
+      );
+      applyRemoteProfile(profile);
+    } catch (error) {
+      Alert.alert(
+        "Photo upload unavailable",
+        error instanceof Error ? error.message : "Please try again.",
+      );
+    } finally {
+      setUploadingAvatar(false);
+    }
+  }
+
   function addNotification(
     notification: Omit<AppNotification, "id" | "createdAt" | "read">,
   ) {
@@ -394,6 +540,16 @@ export default function Home() {
     setNotificationsVisible(true);
     setNotifications((current) => {
       if (!current.some((notification) => !notification.read)) return current;
+      const unreadIds = current
+        .filter((notification) => !notification.read)
+        .map((notification) => notification.id);
+      if (accessToken && isApiConfigured()) {
+        void Promise.all(
+          unreadIds.map((notificationId) =>
+            markNotificationRead(accessToken, notificationId),
+          ),
+        ).catch(() => undefined);
+      }
       const next = current.map((notification) => ({
         ...notification,
         read: true,
@@ -420,7 +576,7 @@ export default function Home() {
 
   async function signOut() {
     await AsyncStorage.removeItem(riderKey);
-    setDemoUserId(null);
+    setAccessToken(null);
     setSignedIn(false);
   }
 
@@ -464,6 +620,13 @@ export default function Home() {
     setNotificationSettings((current) => {
       const next = { ...current, [setting]: value };
       void AsyncStorage.setItem(notificationSettingsKey, JSON.stringify(next));
+      persistProfile(
+        setting === "bookingUpdates"
+          ? { payment_alerts: value }
+          : setting === "departureReminders"
+            ? { trip_alerts: value }
+            : { service_alerts: value },
+      );
       return next;
     });
   }
@@ -471,6 +634,7 @@ export default function Home() {
   function changeLanguage(nextLanguage: "en" | "am") {
     setLanguage(nextLanguage);
     void AsyncStorage.setItem(languageKey, nextLanguage);
+    persistProfile({ preferred_language: nextLanguage === "am" ? "Amharic" : "English" });
     setProfilePanel(null);
   }
 
@@ -487,6 +651,7 @@ export default function Home() {
     }
     setRiderName(name);
     void AsyncStorage.setItem(riderProfileKey, JSON.stringify({ name }));
+    persistProfile({ full_name: name });
     setProfilePanel(null);
   }
 
@@ -506,6 +671,7 @@ export default function Home() {
     const next = { name, phone: phoneNumber };
     setEmergencyContact(next);
     void AsyncStorage.setItem(emergencyContactKey, JSON.stringify(next));
+    persistProfile({ emergency_name: name, emergency_phone: phoneNumber });
     setEditingContact(false);
   }
   function searchBuses() {
@@ -579,14 +745,97 @@ export default function Home() {
     else setTab("Bookings");
   }
 
-  async function clearSeatHold() {
-    const currentHold = seatHold;
-    setSeatHold(null);
-    if (currentHold && demoUserId && isApiConfigured()) {
-      await releaseDemoSeatHold({
-        userId: demoUserId,
-        holdToken: currentHold.token,
+  function rebookTicket(ticket: Ticket) {
+    const { reference, seat, paidAt, ...trip } = ticket;
+    setService(trip.service ?? "city");
+    setPassengers(Math.max(1, seat.split(",").length));
+    chooseTrip(trip);
+  }
+
+  function changeUpcomingTrip(ticket: Ticket) {
+    const { reference, seat, paidAt, ...trip } = ticket;
+    setService(trip.service ?? "city");
+    setPassengers(Math.max(1, seat.split(",").length));
+    setSelectedTrip(trip);
+    setSelectedSeats([]);
+    setTab("Bookings");
+  }
+
+  function cancelUpcomingTrip(ticket: Ticket) {
+    Alert.alert(
+      "Cancel this trip?",
+      `Your seat${ticket.seat.includes(",") ? "s" : ""} ${ticket.seat} on ${ticket.route} will be released.`,
+      [
+        { text: "Keep trip", style: "cancel" },
+        {
+          text: "Cancel trip",
+          style: "destructive",
+          onPress: () => void cancelTripAndRequestReview(ticket),
+        },
+      ],
+    );
+  }
+
+  async function cancelTripAndRequestReview(ticket: Ticket) {
+    try {
+      if (ticket.bookingId && accessToken && isApiConfigured()) {
+        await cancelBooking(accessToken, ticket.bookingId);
+        await requestRefundReview(
+          accessToken,
+          ticket.bookingId,
+          "Changed travel plans",
+        );
+        await syncAccountData(accessToken);
+      } else {
+        await saveTickets(
+          tickets.map((item) =>
+            item.reference === ticket.reference
+              ? { ...item, status: "cancelled" as const }
+              : item,
+          ),
+        );
+      }
+      addNotification({
+        title: "Trip cancelled",
+        message: ticket.bookingId
+          ? "Your cancellation is confirmed and your refund request is awaiting operator review."
+          : `${ticket.route} has been moved to your trip history.`,
+        tone: "info",
       });
+      setTripsView("history");
+    } catch (error) {
+      Alert.alert(
+        "Cancellation unavailable",
+        error instanceof Error ? error.message : "Please try again.",
+      );
+    }
+  }
+
+  function toggleTripReminder(ticket: Ticket) {
+    const isSet = tripReminders.includes(ticket.reference);
+    const next = isSet
+      ? tripReminders.filter((reference) => reference !== ticket.reference)
+      : [...tripReminders, ticket.reference];
+    setTripReminders(next);
+    void AsyncStorage.setItem(tripRemindersKey, JSON.stringify(next));
+    addNotification({
+      title: isSet ? "Boarding reminder removed" : "Boarding reminder set",
+      message: isSet
+        ? `We will no longer remind you about ${ticket.route}.`
+        : `We will remind you before your ${ticket.departure} departure on ${ticket.route}.`,
+      tone: isSet ? "info" : "success",
+    });
+  }
+
+  async function clearSeatHold() {
+    const holdsToRelease = Object.values(seatHolds);
+    setSeatHolds({});
+    if (holdsToRelease.length && accessToken && isApiConfigured()) {
+      await Promise.all(
+        holdsToRelease.map((hold) =>
+          releaseSeatHold({ accessToken, holdToken: hold.token }),
+        ),
+      );
     }
   }
 
@@ -600,7 +849,14 @@ export default function Home() {
       return;
     }
     if (selectedSeats.includes(seat)) {
-      if (seat === selectedSeats[0]) await clearSeatHold();
+      const currentHold = seatHolds[seat];
+      if (currentHold && accessToken && isApiConfigured()) {
+        await releaseSeatHold({ accessToken, holdToken: currentHold.token });
+        setSeatHolds((current) => {
+          const { [seat]: _releasedHold, ...remaining } = current;
+          return remaining;
+        });
+      }
       setSelectedSeats((current) => current.filter((item) => item !== seat));
       return;
     }
@@ -611,28 +867,32 @@ export default function Home() {
       );
       return;
     }
-    const isFirstSeat = selectedSeats.length === 0;
-    setSelectedSeats((current) => [...current, seat]);
     const isRemoteTrip = remoteTrips.some(
       (trip) => trip.id === selectedTrip.id,
     );
-    if (!isFirstSeat || !demoUserId || !isRemoteTrip || !isApiConfigured()) return;
+    if (!accessToken || !isRemoteTrip || !isApiConfigured()) {
+      setSelectedSeats((current) => [...current, seat]);
+      return;
+    }
 
     setHoldingSeat(true);
     try {
-      const hold = await createDemoSeatHold({
-        userId: demoUserId,
+      const hold = await createSeatHold({
+        accessToken,
         tripId: selectedTrip.id,
         seatNumber: seat,
       });
-      setSeatHold({ token: hold.hold_token, expiresAt: hold.expires_at });
+      setSeatHolds((current) => ({
+        ...current,
+        [seat]: { token: hold.hold_token, expiresAt: hold.expires_at },
+      }));
+      setSelectedSeats((current) => [...current, seat]);
       addNotification({
         title: "Seat held",
         message: `Seat ${seat} is reserved until ${formatHoldTime(hold.expires_at)}. Complete payment to keep it.`,
         tone: "info",
       });
     } catch (error) {
-      setSelectedSeats([]);
       Alert.alert(
         "Seat unavailable",
         error instanceof Error ? error.message : "Please choose another seat.",
@@ -642,26 +902,33 @@ export default function Home() {
     }
   }
   async function signIn() {
-    if (!/^\+251\d{9}$/.test(phone)) {
-      Alert.alert("Enter a valid number", "Example: +251913655539");
+    if (!/^\+\d{8,15}$/.test(phone)) {
+      Alert.alert("Enter a valid number", "Include your country code, for example +2519XXXXXXXX.");
       return;
     }
-    let userId = `local-${phone.replace(/\D/g, "")}`;
-    if (isApiConfigured()) {
-      try {
-        userId = (await createDemoSession(phone)).user_id;
-      } catch {
-        Alert.alert(
-          "Offline sign-in",
-          "Your rider account is saved on this device. The API will sync when it is available.",
-        );
+    try {
+      if (!otpRequested) {
+        await requestPhoneOtp(phone);
+        setOtpRequested(true);
+        Alert.alert("Code sent", "Enter the verification code sent to your phone.");
+        return;
       }
+      if (!/^\d{4,6}$/.test(otp)) {
+        Alert.alert("Enter your code", "Enter the 4 to 6 digit verification code.");
+        return;
+      }
+      const session = await verifyPhoneOtp(phone, otp);
+      setAccessToken(session.accessToken);
+      await AsyncStorage.setItem(riderKey, JSON.stringify({ phone, userId: session.userId, accessToken: session.accessToken }));
+      await syncAccountData(session.accessToken);
+      setSignedIn(true);
+      setOtp("");
+      setOtpRequested(false);
+      setSignInVisible(false);
+      setTab("Bookings");
+    } catch (error) {
+      Alert.alert("Sign-in unavailable", error instanceof Error ? error.message : "Please try again.");
     }
-    setDemoUserId(userId);
-    await AsyncStorage.setItem(riderKey, JSON.stringify({ phone, userId }));
-    setSignedIn(true);
-    setSignInVisible(false);
-    setTab("Bookings");
   }
   function pay() {
     if (selectedTrip && hasDeparturePassed(selectedTrip)) {
@@ -681,10 +948,15 @@ export default function Home() {
     const isRemoteTrip = remoteTrips.some(
       (trip) => trip.id === selectedTrip?.id,
     );
-    if (isRemoteTrip && demoUserId && isApiConfigured() && !seatHold) {
+    if (
+      isRemoteTrip &&
+      accessToken &&
+      isApiConfigured() &&
+      selectedSeats.some((seat) => !seatHolds[seat])
+    ) {
       Alert.alert(
-        "Seat is not held",
-        "Please select the seat again before continuing to payment.",
+        "Seats are not held",
+        "Wait for every selected seat to be held before continuing to payment.",
       );
       return;
     }
@@ -696,18 +968,22 @@ export default function Home() {
     const isRemoteTrip = remoteTrips.some(
       (trip) => trip.id === selectedTrip.id,
     );
-    if (demoUserId && isRemoteTrip && isApiConfigured()) {
+    if (accessToken && isRemoteTrip && isApiConfigured()) {
       try {
-        reference = (
-          await createDemoBooking({
-            userId: demoUserId,
-            tripId: selectedTrip.id,
-            seatNumber: selectedSeats[0],
-            phone,
-            holdToken: seatHold?.token,
-          })
-        ).reference;
+        const bookings = await Promise.all(
+          selectedSeats.map((seat) =>
+            createBooking({
+              accessToken,
+              tripId: selectedTrip.id,
+              seatNumber: seat,
+              phone,
+              holdToken: seatHolds[seat]?.token,
+            }),
+          ),
+        );
+        reference = bookings[0].reference;
       } catch (error) {
+        void syncAccountData(accessToken);
         Alert.alert(
           "Booking not confirmed",
           error instanceof Error
@@ -715,7 +991,7 @@ export default function Home() {
             : "Please choose your seat again and retry.",
         );
         setPaymentVisible(false);
-        setSeatHold(null);
+        setSeatHolds({});
         setSelectedSeats([]);
         return;
       }
@@ -732,11 +1008,14 @@ export default function Home() {
       message: `${ticket.route} · Seat ${ticket.seat}. Your travel pass is ready.`,
       tone: "success",
     });
-    setSeatHold(null);
+    setSeatHolds({});
     setPaymentVisible(false);
     setSelectedSeats([]);
     setSelectedTrip(null);
     setConfirmedTicket(ticket);
+    if (accessToken && isRemoteTrip && isApiConfigured()) {
+      void syncAccountData(accessToken);
+    }
   }
 
   function renderHome() {
@@ -1243,9 +1522,9 @@ export default function Home() {
         {!!selectedSeats.length && (
           <Text style={styles.seatHoldText}>
             {holdingSeat
-              ? `Holding seat ${selectedSeats[0]}…`
-              : seatHold
-                ? `Seat ${selectedSeats[0]} is held until ${new Date(seatHold.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`
+              ? "Holding your selected seat…"
+              : seatHolds[selectedSeats[0]]
+                ? `${Object.keys(seatHolds).length} seat${Object.keys(seatHolds).length === 1 ? " is" : "s are"} held until ${new Date(seatHolds[selectedSeats[0]].expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`
                 : `${selectedSeats.length} of ${passengers} seats selected.`}
           </Text>
         )}
@@ -1267,29 +1546,76 @@ export default function Home() {
   function renderTrips() {
     if (!tickets.length)
       return <TripsEmptyState onPress={() => setTab("Home")} />;
-    const [upcomingTicket, ...pastTickets] = tickets;
+    const upcomingTicket = tickets.find((ticket) => ticket.status !== "cancelled");
+    const pastTickets = tickets.filter(
+      (ticket) => ticket.reference !== upcomingTicket?.reference,
+    );
     return (
       <View style={styles.screenPadding}>
         <Text style={styles.screenTitle}>My trips</Text>
         <Text style={styles.screenText}>
           Your next journey, travel pass, and saved receipts.
         </Text>
-        <Text style={styles.tripsSectionLabel}>UPCOMING JOURNEY</Text>
-        <UpcomingTripCard
-          ticket={upcomingTicket}
-          onOpenTicket={() => setDetailTicket(upcomingTicket)}
-          onTrackBus={() => setTrackingTicket(upcomingTicket)}
-        />
-        {pastTickets.length > 0 && (
-          <Text style={styles.tripsSectionLabel}>SAVED RECEIPTS</Text>
+        <View style={styles.tripViewTabs}>
+          <Pressable
+            onPress={() => setTripsView("upcoming")}
+            style={[styles.tripViewTab, tripsView === "upcoming" && styles.tripViewTabActive]}
+          >
+            <Text style={[styles.tripViewTabText, tripsView === "upcoming" && styles.tripViewTabTextActive]}>
+              Upcoming
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setTripsView("history")}
+            style={[styles.tripViewTab, tripsView === "history" && styles.tripViewTabActive]}
+          >
+            <Text style={[styles.tripViewTabText, tripsView === "history" && styles.tripViewTabTextActive]}>
+              History ({pastTickets.length})
+            </Text>
+          </Pressable>
+        </View>
+        {tripsView === "upcoming" ? (
+          upcomingTicket ? (
+            <>
+            <Text style={styles.tripsSectionLabel}>UPCOMING JOURNEY</Text>
+            <UpcomingTripCard
+              ticket={upcomingTicket}
+              onOpenTicket={() => setDetailTicket(upcomingTicket)}
+              onTrackBus={() => setTrackingTicket(upcomingTicket)}
+              onChangeTrip={() => changeUpcomingTrip(upcomingTicket)}
+              onCancelTrip={() => cancelUpcomingTrip(upcomingTicket)}
+              reminderSet={tripReminders.includes(upcomingTicket.reference)}
+              onSetReminder={() => toggleTripReminder(upcomingTicket)}
+            />
+            </>
+          ) : (
+            <View style={styles.tripHistoryEmpty}>
+              <Text style={styles.tripHistoryEmptyTitle}>No upcoming journey</Text>
+              <Text style={styles.tripHistoryEmptyText}>
+                Choose a bus from Home whenever you are ready to travel.
+              </Text>
+            </View>
+          )
+        ) : pastTickets.length ? (
+          <>
+            <Text style={styles.tripsSectionLabel}>SAVED RECEIPTS</Text>
+            {pastTickets.map((ticket) => (
+              <ReceiptCard
+                key={ticket.reference}
+                ticket={ticket}
+                onPress={() => setDetailTicket(ticket)}
+                onRebook={() => rebookTicket(ticket)}
+              />
+            ))}
+          </>
+        ) : (
+          <View style={styles.tripHistoryEmpty}>
+            <Text style={styles.tripHistoryEmptyTitle}>No past trips yet</Text>
+            <Text style={styles.tripHistoryEmptyText}>
+              Completed journeys and receipts will be saved here.
+            </Text>
+          </View>
         )}
-        {pastTickets.map((ticket) => (
-          <ReceiptCard
-            key={ticket.reference}
-            ticket={ticket}
-            onPress={() => setDetailTicket(ticket)}
-          />
-        ))}
       </View>
     );
   }
@@ -1331,7 +1657,7 @@ export default function Home() {
         onPress: () => setProfilePanel("emergency"),
       },
       {
-        detail: "Telebirr demo · Ready for merchant setup",
+        detail: "Telebirr · Merchant setup pending",
         icon: "wallet-outline",
         label: "Payment methods",
         onPress: () => setProfilePanel("payment"),
@@ -1349,9 +1675,19 @@ export default function Home() {
           start={{ x: 0, y: 0 }}
           style={styles.profileCard}
         >
-          <View style={styles.profileAvatar}>
-            <MaterialCommunityIcons name="account" color={green} size={34} />
-          </View>
+          <Pressable
+            accessibilityLabel="Change profile photo"
+            disabled={uploadingAvatar}
+            onPress={() => void pickProfilePhoto()}
+            style={styles.profileAvatar}
+          >
+            {avatarUrl ? (
+              <Image source={{ uri: avatarUrl }} style={styles.profileAvatarImage} />
+            ) : (
+              <MaterialCommunityIcons name="account" color={green} size={34} />
+            )}
+            {uploadingAvatar ? <ActivityIndicator color={green} size="small" style={styles.profileAvatarLoader} /> : null}
+          </Pressable>
           <View style={styles.profileCopy}>
             <Text style={styles.profileName}>
               {riderName || (signedIn ? "AddisGo rider" : "Guest rider")}
@@ -1558,8 +1894,8 @@ export default function Home() {
                 <Pressable
                   onPress={() =>
                     Alert.alert(
-                      "Telebirr demo",
-                      "Demo payment is enabled. Your real Telebirr merchant connection can be added later without changing this screen.",
+                      "Telebirr payment",
+                      "Payment confirmation is available. Connect your Telebirr merchant account to collect live payments.",
                     )
                   }
                   style={styles.paymentMethodCard}
@@ -1575,7 +1911,7 @@ export default function Home() {
                   </View>
                   <View style={styles.paymentReadyPill}>
                     <MaterialCommunityIcons name="check-circle" color="#0A9257" size={14} />
-                    <Text style={styles.paymentReadyText}>Demo</Text>
+                    <Text style={styles.paymentReadyText}>Ready</Text>
                   </View>
                 </Pressable>
                 <View style={styles.paymentHint}>
@@ -1677,8 +2013,8 @@ export default function Home() {
           <Pressable
             onPress={() =>
               Alert.alert(
-                "Telebirr demo",
-                "Demo payment is enabled. Your real Telebirr merchant connection can be added later without changing this screen.",
+                "Telebirr payment",
+                "Payment confirmation is available. Connect your Telebirr merchant account to collect live payments.",
               )
             }
             style={styles.paymentMethodCard}
@@ -1694,7 +2030,7 @@ export default function Home() {
             </View>
             <View style={styles.paymentReadyPill}>
               <MaterialCommunityIcons name="check-circle" color="#0A9257" size={14} />
-              <Text style={styles.paymentReadyText}>Demo</Text>
+              <Text style={styles.paymentReadyText}>Ready</Text>
             </View>
           </Pressable>
           <View style={styles.paymentHint}>
@@ -1785,8 +2121,8 @@ export default function Home() {
                 : apiStatus === "checking"
                   ? "Checking connection"
                   : apiStatus === "offline"
-                    ? "Using saved demo data"
-                    : "Demo mode"}
+                    ? "Using saved travel data"
+                    : "Local service"}
             </Text>
             <Text style={styles.connectionText}>
               {apiStatus === "connected"
@@ -1845,9 +2181,16 @@ export default function Home() {
       <SignInModal
         visible={signInVisible}
         phone={phone}
+        otp={otp}
         setPhone={setPhone}
-        onClose={() => setSignInVisible(false)}
+        setOtp={setOtp}
+        onClose={() => {
+          setSignInVisible(false);
+          setOtp("");
+          setOtpRequested(false);
+        }}
         onSubmit={signIn}
+        otpRequested={otpRequested}
       />
       <NotificationCenter
         visible={notificationsVisible}
@@ -1893,6 +2236,9 @@ export default function Home() {
       />
       <TripTrackingModal
         ticket={trackingTicket}
+        tracking={liveTracking}
+        loading={trackingLoading}
+        error={trackingError}
         onClose={() => setTrackingTicket(null)}
       />
     </SafeAreaView>

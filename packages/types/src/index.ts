@@ -2,11 +2,14 @@ export type ServiceType = "city" | "intercity";
 
 export type Trip = {
   id: string;
+  routeId?: string;
   service: ServiceType;
   label: string;
   operator: string;
   departure: string;
   arrival: string;
+  departureIso?: string;
+  arrivalIso?: string;
   duration: string;
   origin: string;
   destination: string;

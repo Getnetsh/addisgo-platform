@@ -16,9 +16,19 @@ export type Trip = {
 };
 
 export type Ticket = Trip & {
+  bookingId?: string;
   reference: string;
   seat: string;
   paidAt: string;
+  status?: "active" | "cancelled";
+};
+
+export type LiveTripTracking = {
+  journeyStatus: "scheduled" | "boarding" | "on_route" | "delayed" | "arrived" | "cancelled";
+  locationLabel: string | null;
+  etaMinutes: number | null;
+  progressPercent: number;
+  updatedAt: string | null;
 };
 
 export type NotificationTone = "success" | "info" | "warning";

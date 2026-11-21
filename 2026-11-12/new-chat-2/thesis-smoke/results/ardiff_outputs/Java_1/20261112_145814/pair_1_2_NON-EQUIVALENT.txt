@@ -1,0 +1,363 @@
+Task:    Java/1
+Pair:    program_1 vs program_2
+Verdict: NON-EQUIVALENT
+Counterexample: Input: arr = {-1, 0, 0}. On this input the first program returns -1, and the second program does not.
+============================================================
+
+Arguments:
+--path1 path/to/the/first/method --path2 path/to/the/second/method --tool ToolName --s SMTSolverName --t timeout --b bound --minint minInt --maxint maxInt --mindouble minDouble --maxdouble maxDouble
+*****************
+--tool ToolName: to choose the tool to run (Default is ARDiff):
+--tool D: Run DSE
+--tool I: Run IMP-S
+--tool A: Run ARDiff
+*****************
+--s SMTSolverName: to choose the SMTSolver (Default is coral):
+--s z3
+--s coral
+--s choco
+--s cvc3
+*****************
+--t timeout: to choose the timeout for constraint solving in millisecond (Default is 300000 MS):
+*****************
+--b bound: to choose the loop bound (Default is 5)
+*****************
+--minint: the minimum value of integers in the program (Default is -100):
+*****************
+--maxint: the maximum value of integers in the program (Default is 100):
+*****************
+--mindouble: the minimum value of doubles in the program (Default is -100.0):
+*****************
+--maxdouble: the maximum value of doubles in the program (Default is 100.0):
+*****************
+--H: the heuristics for ARDiff (R,H3 or H123)
+*****************
+[ARG] 0 = --path1
+[ARG] 1 = D:\Project-bus\addisgo-platform\2026-11-12\new-chat-2\thesis-smoke\workspace\Java_1_ardiff_3\v1\SolutionV1.java
+[ARG] 2 = --path2
+[ARG] 3 = D:\Project-bus\addisgo-platform\2026-11-12\new-chat-2\thesis-smoke\workspace\Java_1_ardiff_3\v2\SolutionV2.java
+[ARG] 4 = --tool
+[ARG] 5 = A
+[ARG] 6 = --s
+[ARG] 7 = z3
+[ARG] 8 = --t
+[ARG] 9 = 30000
+[ARG] 10 = --b
+[ARG] 11 = 120
+
+[NOTE] If you want to have a complete summary (exercise all behaviors), make sure your bound is big enough.
+*****************************************************************************
+------------------------------------ARDIFF-----------------------------------
+*****************************************************************************
+D:/Project-bus/addisgo-platform/2026-11-12/new-chat-2/thesis-smoke/workspace/Java_1_ardiff_3/v1/SolutionV1.java   D:/Project-bus/addisgo-platform/2026-11-12/new-chat-2/thesis-smoke/workspace/Java_1_ardiff_3/v2/SolutionV2.java
+D:/Project-bus/addisgo-platform/2026-11-12/new-chat-2/thesis-smoke/workspace/Java_1_ardiff_3/v1/instrumented/SolutionV1.java  D:/Project-bus/addisgo-platform/2026-11-12/new-chat-2/thesis-smoke/workspace/Java_1_ardiff_3/v1/instrumented/SolutionV2.java
+3  [U]
+7  [U]
+The changes in the methods
+7
+null
+[L@0, L@1, L@2]
+[L@0]
+[L@0]
+[]
+***********************************Before*********************************
+Old: {5=L@1=[], 6=L@2=[L@0, L@2], 7=L@1=[L@1, L@0, L@2], 9=null=[L@1]}
+New: {5=L@1=[], 6=L@2=[L@0, L@2], 7=L@1=[L@1, L@0, L@2], 9=null=[L@1]}
+***********************************After*********************************
+Old: {5=L@1=[], 6=L@2=[L@0, L@2], 7=L@1=[L@1, L@0, L@2], 9=null=[L@1]}
+New: {5=L@1=[], 6=L@2=[L@0, L@2], 7=L@1=[L@1, L@0, L@2], 9=null=[L@1]}
+Here : 5  int sum = 0;
+Block id : 1 prev : 1
+Names : []   sum
+[0, 0, 0]
+Here : 6  for (int i = 0; i < _localArr.length; i++) {
+    sum += _localArr[i];
+}
+Block id : -1 prev : 1
+Here : 7  sum += _localArr[i];
+Block id : -1 prev : 1
+Here : 9  return sum;
+Block id : -1 prev : 1
+Information : {1={5=sum=[I@7d64e326}}
+{5=L@1=[], 6=L@2=[L@0, L@2], 7=L@1=[L@1, L@0, L@2], 9=null=[L@1]}
+{0=[_localArr=-2147483648=9], 1=[sum=5=9], 2=[i=6=6]}
+[{sum=true=[]}]
+null
+[L@0, L@1, L@2]
+[L@0]
+[L@0]
+[]
+Here : 5  int sum = 0;
+Block id : 1 prev : 1
+Names : []   sum
+[0, 0, 0]
+Here : 6  for (int i = 0; i < _localArr.length; i++) {
+    sum = sum - _localArr[i];
+}
+Block id : -1 prev : 1
+Here : 7  sum = sum - _localArr[i];
+Block id : -1 prev : 1
+Here : 9  return sum;
+Block id : -1 prev : 1
+Information : {1={5=sum=[I@13f95696}}
+{5=L@1=[], 6=L@2=[L@0, L@2], 7=L@1=[L@1, L@0, L@2], 9=null=[L@1]}
+{0=[_localArr=-2147483648=9], 1=[sum=5=9], 2=[i=6=6]}
+[{sum=true=[]}]
+[{sum=true=[]}]
+UF [@UnInterpreted
+public static int UF_sum_1(){
+return 1;
+}
+]
+REPLACEMENT {1=[int sum = UF_sum_1();
+]}
+UF [@UnInterpreted
+public static int UF_sum_1(){
+return 1;
+}
+]
+REPLACEMENT {1=[int sum = UF_sum_1();
+]}
+[DEBUG] SMTSolver value = z3
+[PreScan] Found refs: {}
+Parsed formula: <= Unp0_len 0
+Parsed formula: = Ret UF_sum_1 
+Parsed formula: = Unp0_len 1
+Parsed formula: > Unp0_len 0
+Parsed formula: = Ret ( + Unp0_0 UF_sum_1  )
+Parsed formula: = Unp0_len 2
+Parsed formula: not ( = Unp0_len 1)
+Parsed formula: > Unp0_len 0
+Parsed formula: = Ret ( + Unp0_1 ( + Unp0_0 UF_sum_1  ) )
+Parsed formula: not ( = Unp0_len 2)
+Parsed formula: not ( = Unp0_len 1)
+Parsed formula: > Unp0_len 0
+Parsed formula: = Ret ( + Unp0_2 ( + Unp0_1 ( + Unp0_0 UF_sum_1  ) ) )
+[PreScan] Found refs: {}
+Parsed formula: <= Unp0_len 0
+Parsed formula: = Ret UF_sum_1 
+Parsed formula: = Unp0_len 1
+Parsed formula: > Unp0_len 0
+Parsed formula: = Ret ( - UF_sum_1  Unp0_0 )
+Parsed formula: = Unp0_len 2
+Parsed formula: not ( = Unp0_len 1)
+Parsed formula: > Unp0_len 0
+Parsed formula: = Ret ( - ( - UF_sum_1  Unp0_0 ) Unp0_1 )
+Parsed formula: not ( = Unp0_len 2)
+Parsed formula: not ( = Unp0_len 1)
+Parsed formula: > Unp0_len 0
+Parsed formula: = Ret ( - ( - ( - UF_sum_1  Unp0_0 ) Unp0_1 ) Unp0_2 )
+z3 -smt2 C:\Users\Getne\AppData\Local\Packages\sandbox.{c0cd7a95-a1e0-4c23-8d5c-6fbe300a1970}\AC\Temp\ARDiffD:Project-busaddisgo-platform2026-11-12new-chat-2thesis-smokeworkspaceJava_1_ardiff_3v1instrumentedSolutionV1javaSATCHECK5825048259376161175.tmp -t:30000
+Set : []
+Blocks : [{sum=true=[]}]  1
+Set : [UF_sum_1]
+Blocks : [{sum=true=[]}]  1
+com.microsoft.z3.Context@7e1a1da6  (let ((a!1 (and (= Unp0_len 2)
+                (not (= Unp0_len 1))
+                (> Unp0_len 0)
+                (= Ret (- (- UF_sum_1 Unp0_0) Unp0_1))
+                (= Exc 0)))
+      (a!2 (= Ret (- (- (- UF_sum_1 Unp0_0) Unp0_1) Unp0_2))))
+  (or (and (<= Unp0_len 0) (= Ret UF_sum_1) (= Exc 0))
+      (and (= Unp0_len 1) (> Unp0_len 0) (= Ret (- UF_sum_1 Unp0_0)) (= Exc 0))
+      a!1
+      (and (not (= Unp0_len 2))
+           (not (= Unp0_len 1))
+           (> Unp0_len 0)
+           a!2
+           (= Exc 0))))  (let ((a!1 (and (= Unp0_len 2)
+                (not (= Unp0_len 1))
+                (> Unp0_len 0)
+                (= Ret (- (- UF_sum_1 Unp0_0) Unp0_1))
+                (= Exc 0)))
+      (a!2 (= Ret (- (- (- UF_sum_1 Unp0_0) Unp0_1) Unp0_2))))
+  (or (and (<= Unp0_len 0) (= Ret UF_sum_1) (= Exc 0))
+      (and (= Unp0_len 1) (> Unp0_len 0) (= Ret (- UF_sum_1 Unp0_0)) (= Exc 0))
+      a!1
+      (and (not (= Unp0_len 2))
+           (not (= Unp0_len 1))
+           (> Unp0_len 0)
+           a!2
+           (= Exc 0))))
+Before substition in Quantifiable : (let ((a!1 (and (<= Unp0_len 0) (= Ret UF_sum_1) (= Exc 0)))
+      (a!2 (and (= Unp0_len 2) (not (= Unp0_len 1)) (> Unp0_len 0)))
+      (a!4 (and (not (= Unp0_len 2)) (not (= Unp0_len 1)) (> Unp0_len 0)))
+      (a!5 (= Ret (+ Unp0_2 (+ Unp0_1 (+ Unp0_0 UF_sum_1)))))
+      (a!8 (= Ret (- (- (- UF_sum_1 Unp0_0) Unp0_1) Unp0_2))))
+(let ((a!3 (and a!2 (= Ret (+ Unp0_1 (+ Unp0_0 UF_sum_1))) (= Exc 0)))
+      (a!7 (and a!2 (= Ret (- (- UF_sum_1 Unp0_0) Unp0_1)) (= Exc 0))))
+(let ((a!6 (or a!1
+               (and (and (= Unp0_len 1) (> Unp0_len 0))
+                    (= Ret (+ Unp0_0 UF_sum_1))
+                    (= Exc 0))
+               a!3
+               (and a!4 a!5 (= Exc 0))))
+      (a!9 (or a!1
+               (and (and (= Unp0_len 1) (> Unp0_len 0))
+                    (= Ret (- UF_sum_1 Unp0_0))
+                    (= Exc 0))
+               a!7
+               (and a!4 a!8 (= Exc 0)))))
+  (= a!6 a!9))))
+After substition Quantifiable : (let ((a!1 (and (<= Unp0_len 0) (= Ret UF_sum_1_0) (= Exc 0)))
+      (a!2 (and (= Unp0_len 2) (not (= Unp0_len 1)) (> Unp0_len 0)))
+      (a!4 (and (not (= Unp0_len 2)) (not (= Unp0_len 1)) (> Unp0_len 0)))
+      (a!5 (= Ret (+ Unp0_2 (+ Unp0_1 (+ Unp0_0 UF_sum_1_0)))))
+      (a!8 (= Ret (- (- (- UF_sum_1_0 Unp0_0) Unp0_1) Unp0_2))))
+(let ((a!3 (and a!2 (= Ret (+ Unp0_1 (+ Unp0_0 UF_sum_1_0))) (= Exc 0)))
+      (a!7 (and a!2 (= Ret (- (- UF_sum_1_0 Unp0_0) Unp0_1)) (= Exc 0))))
+(let ((a!6 (or a!1
+               (and (and (= Unp0_len 1) (> Unp0_len 0))
+                    (= Ret (+ Unp0_0 UF_sum_1_0))
+                    (= Exc 0))
+               a!3
+               (and a!4 a!5 (= Exc 0))))
+      (a!9 (or a!1
+               (and (and (= Unp0_len 1) (> Unp0_len 0))
+                    (= Ret (- UF_sum_1_0 Unp0_0))
+                    (= Exc 0))
+               a!7
+               (and a!4 a!8 (= Exc 0)))))
+  (= a!6 a!9))))
+Set : []
+Blocks : [{sum=true=[]}]  1
+Set : []
+Blocks : [{sum=true=[]}]  1
+Set : []
+Blocks : [{sum=true=[]}]  1
+Set : []
+Blocks : [{sum=true=[]}]  1
+Set : []
+Blocks : [{sum=true=[]}]  1
+Set : []
+Blocks : [{sum=true=[]}]  1
+Set : []
+Blocks : [{sum=true=[]}]  1
+Set : [UF_sum_1]
+Blocks : [{sum=true=[]}]  1
+null
+[L@0, L@1, L@2]
+[L@0]
+[L@0]
+[]
+***********************************Before*********************************
+Old: {5=L@1=[], 6=L@2=[L@0, L@2], 7=L@1=[L@1, L@0, L@2], 9=null=[L@1]}
+New: {5=L@1=[], 6=L@2=[L@0, L@2], 7=L@1=[L@1, L@0, L@2], 9=null=[L@1]}
+***********************************After*********************************
+Old: {5=L@1=[], 6=L@2=[L@0, L@2], 7=L@1=[L@1, L@0, L@2], 9=null=[L@1]}
+New: {5=L@1=[], 6=L@2=[L@0, L@2], 7=L@1=[L@1, L@0, L@2], 9=null=[L@1]}
+Here : 5  int sum = 0;
+Block id : -1 prev : 1
+Here : 6  for (int i = 0; i < _localArr.length; i++) {
+    sum += _localArr[i];
+}
+Block id : -1 prev : 1
+Here : 7  sum += _localArr[i];
+Block id : -1 prev : 1
+Here : 9  return sum;
+Block id : -1 prev : 1
+Information : {}
+{5=L@1=[], 6=L@2=[L@0, L@2], 7=L@1=[L@1, L@0, L@2], 9=null=[L@1]}
+{0=[_localArr=-2147483648=9], 1=[sum=5=9], 2=[i=6=6]}
+[]
+null
+[L@0, L@1, L@2]
+[L@0]
+[L@0]
+[]
+Here : 5  int sum = 0;
+Block id : -1 prev : 1
+Here : 6  for (int i = 0; i < _localArr.length; i++) {
+    sum = sum - _localArr[i];
+}
+Block id : -1 prev : 1
+Here : 7  sum = sum - _localArr[i];
+Block id : -1 prev : 1
+Here : 9  return sum;
+Block id : -1 prev : 1
+Information : {}
+{5=L@1=[], 6=L@2=[L@0, L@2], 7=L@1=[L@1, L@0, L@2], 9=null=[L@1]}
+{0=[_localArr=-2147483648=9], 1=[sum=5=9], 2=[i=6=6]}
+[]
+[]
+UF []
+REPLACEMENT {}
+UF []
+REPLACEMENT {}
+[DEBUG] SMTSolver value = z3
+[PreScan] Found refs: {}
+Parsed formula: <= Unp0_len 0
+Parsed formula: = Ret 0
+Parsed formula: = Unp0_len 1
+Parsed formula: > Unp0_len 0
+Parsed formula: = Ret Unp0_0
+Parsed formula: = Unp0_len 2
+Parsed formula: not ( = Unp0_len 1)
+Parsed formula: > Unp0_len 0
+Parsed formula: = Ret ( + Unp0_1 Unp0_0 )
+Parsed formula: not ( = Unp0_len 2)
+Parsed formula: not ( = Unp0_len 1)
+Parsed formula: > Unp0_len 0
+Parsed formula: = Ret ( + Unp0_2 ( + Unp0_1 Unp0_0 ) )
+[PreScan] Found refs: {}
+Parsed formula: <= Unp0_len 0
+Parsed formula: = Ret 0
+Parsed formula: = Unp0_len 1
+Parsed formula: > Unp0_len 0
+Parsed formula: = Ret ( - 0 Unp0_0 )
+Parsed formula: = Unp0_len 2
+Parsed formula: not ( = Unp0_len 1)
+Parsed formula: > Unp0_len 0
+Parsed formula: = Ret ( - ( - 0 Unp0_0 ) Unp0_1 )
+Parsed formula: not ( = Unp0_len 2)
+Parsed formula: not ( = Unp0_len 1)
+Parsed formula: > Unp0_len 0
+Parsed formula: = Ret ( - ( - ( - 0 Unp0_0 ) Unp0_1 ) Unp0_2 )
+-----------------------Results-------------------------------------------
+  -Initialization : 52.2249 ms
+  -Def-use and uninterpreted functions : 2199.013 ms
+  -Symbolic execution  : 6390.424601 ms
+  -Creating Z3 expressions  : 1045.777601 ms
+  -Constraint solving : 40.735301 ms
+Output : NOT EQUIVALENT
+
+------------------------------NOTHING To REFINE---------------------------------------
+
+------------------------------END Of REFINEMENT----------------------------------------
+
+------------------------------END----------------------------------------
+
+[DEBUG decls]:
+(declare-fun Exc () Int)
+(declare-fun Unp0_len () Int)
+(declare-fun Ret () Int)
+(declare-fun UF_sum_1 () Int)
+(declare-fun Unp0_0 () Int)
+(declare-fun Unp0_1 () Int)
+(declare-fun Unp0_2 () Int)
+
+[DEBUG decls]:
+(declare-fun Exc () Int)
+(declare-fun Unp0_len () Int)
+(declare-fun Ret () Int)
+(declare-fun UF_sum_1 () Int)
+(declare-fun Unp0_0 () Int)
+(declare-fun Unp0_1 () Int)
+(declare-fun Unp0_2 () Int)
+
+[DEBUG decls]:
+(declare-fun Exc () Int)
+(declare-fun Unp0_len () Int)
+(declare-fun Ret () Int)
+(declare-fun Unp0_0 () Int)
+(declare-fun Unp0_1 () Int)
+(declare-fun Unp0_2 () Int)
+
+[DEBUG decls]:
+(declare-fun Exc () Int)
+(declare-fun Unp0_len () Int)
+(declare-fun Ret () Int)
+(declare-fun Unp0_0 () Int)
+(declare-fun Unp0_1 () Int)
+(declare-fun Unp0_2 () Int)
+

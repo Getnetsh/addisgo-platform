@@ -1,0 +1,272 @@
+--- /dev/null
++++ b/ARDiff/Implementation/ardiff-jpf-site.properties
+@@ -0,0 +1,3 @@
++jpf-core = ./jpf-git/jpf-core
++jpf-symbc = ./jpf-git/jpf-symbc
++extensions = ${jpf-core},${jpf-symbc}
+--- a/ARDiff/Implementation/jpf-git/jpf-core/src/peers/gov/nasa/jpf/vm/JPF_java_lang_String.java
++++ b/ARDiff/Implementation/jpf-git/jpf-core/src/peers/gov/nasa/jpf/vm/JPF_java_lang_String.java
+@@ -38,7 +38,15 @@
+   public int init___3CII__Ljava_lang_String_2 (MJIEnv env, int objRef, int valueRef, int offset, int count) {
+     char[] value = env.getCharArrayObject(valueRef);
+     String result = new String(value, offset, count);
+-    return env.newString(result);
++    int stringRef = env.newString(result);
++    int resultValueRef = env.getReferenceField(stringRef, "value");
++    for (int i = 0; i < count; i++) {
++      Object attribute = env.getElementAttr(valueRef, offset + i);
++      if (attribute != null) {
++        env.setElementAttr(resultValueRef, i, attribute);
++      }
++    }
++    return stringRef;
+   }
+ 
+   @MJI
+@@ -142,6 +150,12 @@
+   @MJI
+   public char charAt__I__C (MJIEnv env, int objRef, int index){
+     char[] data = env.getStringChars(objRef);
++    if (index < 0 || index >= data.length) {
++      env.throwException("java.lang.StringIndexOutOfBoundsException", Integer.toString(index));
++      return 0;
++    }
++    int valueRef = env.getReferenceField(objRef, "value");
++    env.setReturnAttribute(env.getElementAttr(valueRef, index));
+     return data[index];
+   }
+ 
+--- a/ARDiff/Implementation/src/main/java/equiv/checking/SymbolicExecutionRunner.java
++++ b/ARDiff/Implementation/src/main/java/equiv/checking/SymbolicExecutionRunner.java
+@@ -631,9 +631,9 @@
+     }
+ 
+     public void runningOnProgram(String fileName) throws IOException {
+-        String mainCommand = "java -jar -Djava.library.path=" + dp + " "
+-                + jpf_core + "/build/RunJPF.jar " + path + fileName + ".jpf";
+-        Process p = Runtime.getRuntime().exec(mainCommand);
++        Process p = new ProcessBuilder("java", "-Djava.library.path=" + dp, "-jar",
++                jpf_core + "/build/RunJPF.jar", "+site=./ardiff-jpf-site.properties",
++                path + fileName + ".jpf").start();
+         writeStream(new BufferedReader(new InputStreamReader(p.getInputStream())),
+                     path + fileName + "JPFOutput.txt");
+         writeStream(new BufferedReader(new InputStreamReader(p.getErrorStream())),
+--- a/README.md
++++ b/README.md
+@@ -464,6 +464,46 @@
+ model. Rebuild ARDiff with the Windows instructions above before running
+ the integration suite.
+ 
++### Comparing bounded string contents
++
++The opt-in `run_ardiff_string` API compares two Java method declarations
++returning `int` and taking one `String`. Inputs are null or strings of
++length 0 through 3 over printable ASCII (code units 32 through 126).
++The adapter constructs real Java strings. The JPF peer preserves symbolic
++character attributes when it constructs a string slice and reads a
++character. ARDiff uses the JPF installation bundled with its checkout.
++
++```python
++from pipeline.ardiff_string_state import run_ardiff_string
++
++first = "public int pick(String s) { return s != null && s.length() >= 2 ? s.charAt(0) : 0; }"
++second = first.replace("charAt(0)", "charAt(1)")
++print(run_ardiff_string(first, second, "string_example", 0)["counterexample"])
++```
++
++Supported operations on the input are null checks, `length()`, and
++`charAt()` with a fixed integer index, including out-of-bounds exceptions.
++Other uses of the string parameter yield `UNKNOWN`.
++
++Rebuild ARDiff with the Windows instructions above. From the repository root,
++also rebuild the updated JPF peer using JDK 8:
++
++```powershell
++Push-Location ARDiff/Implementation/jpf-git/jpf-core
++try {
++    & "$env:JAVA_HOME/bin/javac.exe" -encoding UTF-8 `
++        -cp 'build/main;build/annotations;build/peers' -d build/peers `
++        src/peers/gov/nasa/jpf/vm/JPF_java_lang_String.java
++    if ($LASTEXITCODE -ne 0) { throw 'JPF string peer compilation failed' }
++    & "$env:JAVA_HOME/bin/jar.exe" uf build/jpf.jar `
++        -C build/peers gov/nasa/jpf/vm/JPF_java_lang_String.class
++    if ($LASTEXITCODE -ne 0) { throw 'JPF jar update failed' }
++} finally {
++    Pop-Location
++}
++python -m unittest discover -s tests -p test_ardiff_string_state.py -v
++```
++
+ ## Credits
+ 
+ - **ARDiff**: S. Badihi, F. Akinotcho, Y. Li, J. Rubin. *ARDiff: Scaling
+--- /dev/null
++++ b/pipeline/ardiff_string_state.py
+@@ -0,0 +1,92 @@
++"""Compare Java methods over a bounded printable-ASCII String input."""
++
++import json
++import re
++
++from pipeline.ardiff_runner import _INPUT_ARRAY_LENGTH, run_ardiff
++
++_ASCII_START = 32
++_ASCII_MAX_OFFSET = 94
++_IDENTIFIER = r"[A-Za-z_$][A-Za-z0-9_$]*"
++_OBSERVATION_METHOD = "ardiffObserveString"
++_OBSERVATION_PARAMETER = "ardiffCodeUnits"
++_SIGNATURE = re.compile(
++    rf"\s*public\s+(?:static\s+)?int\s+({_IDENTIFIER})\s*"
++    rf"\(\s*(?:java\.lang\.)?String\s+({_IDENTIFIER})\s*\)\s*\{{"
++)
++
++
++def _supported_parameter_uses(body: str, parameter: str) -> bool:
++    body = re.sub(r"""//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'""", " ", body)
++    name = rf"(?<![\w$]){re.escape(parameter)}(?![\w$])"
++    allowed = (
++        rf"{name}\s*\.\s*(?:length\s*\(\s*\)|charAt\s*\(\s*-?\d+\s*\))"
++        rf"|{name}\s*(?:==|!=)\s*null\b|\bnull\s*(?:==|!=)\s*{name}"
++    )
++    return re.search(name, re.sub(allowed, "", body)) is None
++
++
++def _string_program(method_source: str) -> tuple[str, str] | None:
++    signature = _SIGNATURE.match(method_source)
++    if signature is None:
++        raise ValueError("Expected one public int method taking a single String parameter")
++    method, parameter = signature.groups()
++    if method == _OBSERVATION_METHOD:
++        raise ValueError(f"{_OBSERVATION_METHOD} is reserved for string observation")
++    if not _supported_parameter_uses(method_source[signature.end():], parameter):
++        return None
++    return f"""class Solution {{
++    public int {_OBSERVATION_METHOD}(int[] {_OBSERVATION_PARAMETER}) {{
++        String ardiffText = null;
++        if ({_OBSERVATION_PARAMETER} != null) {{
++            char[] units = new char[{_OBSERVATION_PARAMETER}.length];
++            for (int i = 0; i < units.length; i++) {{
++                units[i] = (char) ({_OBSERVATION_PARAMETER}[i] + {_ASCII_START});
++            }}
++            ardiffText = new String(units, 0, units.length);
++        }}
++        return {method}(ardiffText);
++    }}
++    {method_source.strip()}
++}}
++""", parameter
++
++
++def run_ardiff_string(method_a: str, method_b: str, task_id: str, pair_index: int) -> dict:
++    """Compare one nullable printable-ASCII string within the input length bound."""
++    first = _string_program(method_a)
++    second = _string_program(method_b)
++    if first is None or second is None:
++        return {
++            "equivalent": None, "counterexample": None, "tool_used": None, "raw_output": "",
++            "error": "String input supports null checks, length(), and charAt() with a fixed index",
++        }
++    first_source, parameter = first
++    second_source, _ = second
++    character_domain = " && ".join(
++        f"(p0.length <= {i} || (p0[{i}] >= 0 && p0[{i}] <= {_ASCII_MAX_OFFSET}))"
++        for i in range(_INPUT_ARRAY_LENGTH)
++    )
++    result = run_ardiff(first_source, second_source, task_id, pair_index, target_method=_OBSERVATION_METHOD,
++                        precondition=f"p0 == null || ({character_domain})")
++
++    witness = result.get("counterexample_input")
++    if witness == f"{_OBSERVATION_PARAMETER} = null":
++        value = "null"
++    else:
++        match = re.fullmatch(rf"{_OBSERVATION_PARAMETER} = \{{(\d+(?:, \d+)*)?\}}", witness or "")
++        if match is None:
++            return result
++        offsets = [int(offset) for offset in match.group(1).split(", ")] if match.group(1) else []
++        if any(offset > _ASCII_MAX_OFFSET for offset in offsets):
++            return result
++        value = json.dumps("".join(chr(offset + _ASCII_START) for offset in offsets))
++
++    result["counterexample_input"] = f"{parameter} = {value}"
++    behaviour = result.get("counterexample_first_behaviour")
++    result["counterexample"] = (
++        f"Input: {result['counterexample_input']}. "
++        + (f"On this input the first program {behaviour}, and the second program does not."
++           if behaviour else "On this input the two programs behave differently.")
++    )
++    return result
+--- /dev/null
++++ b/tests/test_ardiff_string_state.py
+@@ -0,0 +1,72 @@
++"""Known-answer cases for bounded printable-ASCII Java strings."""
++
++import json
++import subprocess
++import tempfile
++import unittest
++from pathlib import Path
++
++from config import JAVA_PATH, JAVAC_PATH, WORKSPACE_DIR
++from pipeline.ardiff_runner import cleanup_ardiff_workspace
++from pipeline.ardiff_string_state import run_ardiff_string
++
++
++class StringStateTests(unittest.TestCase):
++    def compare(self, first, second, expected):
++        def method(body):
++            return f"public int pick(String text) {{\n{body}\n}}"
++
++        task_id = f"string_state_{self._testMethodName}"
++        self.addCleanup(cleanup_ardiff_workspace, task_id)
++        result = run_ardiff_string(method(first), method(second), task_id, 0)
++        self.assertIs(result["equivalent"], expected, result.get("raw_output") or result.get("error"))
++        return result
++
++    def test_equal_length_order_counterexample_replays_on_java(self):
++        first = "return text != null && text.length() >= 2 ? text.charAt(0) : 0;"
++        second = first.replace("charAt(0)", "charAt(1)")
++        result = self.compare(first, second, False)
++        self.assertTrue(result["counterexample_input"].startswith("text = "))
++        literal = result["counterexample_input"].removeprefix("text = ")
++        witness = json.loads(literal)
++        self.assertGreaterEqual(len(witness), 2)
++        self.assertNotEqual(witness[0], witness[1])
++        self.assertEqual(result["counterexample_first_behaviour"], f"returns {ord(witness[0])}")
++        with tempfile.TemporaryDirectory(dir=WORKSPACE_DIR) as directory:
++            path = Path(directory) / "Replay.java"
++            path.write_text(
++                "public class Replay {\n"
++                f"static int first(String text) {{ {first} }}\n"
++                f"static int second(String text) {{ {second} }}\n"
++                "public static void main(String[] args) {\n"
++                f"    String input = {literal};\n"
++                "    if (first(input) == second(input)) throw new AssertionError();\n"
++                "}\n}\n", encoding="utf-8",
++            )
++            subprocess.run([JAVAC_PATH, str(path)], check=True, timeout=30)
++            subprocess.run([JAVA_PATH, "-cp", directory, "Replay"], check=True, timeout=15)
++
++    def test_equivalent_length_computations(self):
++        self.compare("return text == null ? -1 : text.length();",
++                     "if (null == text) { return -1; }\nreturn text.length();", True)
++
++    def test_null_differs_from_empty(self):
++        result = self.compare("return text == null ? -1 : text.length();",
++                              "return text == null ? 0 : text.length();", False)
++        self.assertEqual(result["counterexample_input"], "text = null")
++
++    def test_empty_string_char_at_throws(self):
++        result = self.compare("return text == null ? 0 : text.charAt(0);",
++                              "return text == null || text.length() == 0 ? 0 : text.charAt(0);",
++                              False)
++        self.assertEqual(result["counterexample_input"], 'text = ""')
++        self.assertEqual(result["counterexample_first_behaviour"], "throws StringIndexOutOfBoundsException")
++
++    def test_unsupported_string_method_is_unknown(self):
++        result = self.compare('return text != null && text.equals("ab") ? 1 : 0;',
++                              "return 0;", None)
++        self.assertIn("String input supports", result["error"])
++
++
++if __name__ == "__main__":
++    unittest.main()

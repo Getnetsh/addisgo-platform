@@ -1,0 +1,72 @@
+--- a/run_pipeline.py
++++ b/run_pipeline.py
+@@ -303,6 +303,7 @@
+     print("  PIPELINE COMPLETE")
+     print("=" * 65)
+     print(f"  Tasks completed:          {summary['tasks_completed']}/{summary['total_tasks']}")
++    print(f"  Tasks failed:             {summary['tasks_failed']}")
+     print(f"  Total clusters:           {summary['total_clusters']}")
+     print(f"  Clusters passing tests:   {summary['clusters_passed']}")
+     print(f"  Fixed by feedback loop:   {summary['clusters_fixed_by_feedback']}")
+@@ -345,5 +346,6 @@
+     if args.limit is not None:
+         print(f"  Task limit overridden: {args.limit}")
+ 
+-    run_pipeline(task_ids=args.tasks, n_programs=args.n,
+-                temperature=run_temperature, task_limit=run_task_limit)
+\ No newline at end of file
++    summary, _ = run_pipeline(task_ids=args.tasks, n_programs=args.n,
++                              temperature=run_temperature, task_limit=run_task_limit)
++    sys.exit(1 if summary["tasks_failed"] else 0)
+--- a/analyze_results.py
++++ b/analyze_results.py
+@@ -359,7 +359,7 @@
+     ax.set_xlabel("Task ID")
+     ax.set_ylabel("Duration (seconds)")
+     ax.set_title("Pipeline Duration per Task")
+-    ax.set_xticklabels(task_ids, rotation=45, ha="right")
++    ax.set_xticks(range(len(task_ids)), labels=task_ids, rotation=45, ha="right")
+ 
+     avg = sum(durations) / len(durations)
+     ax.axhline(y=avg, color="grey", linestyle="--", alpha=0.7, linewidth=1.5,
+@@ -591,4 +591,4 @@
+ 
+ 
+ if __name__ == "__main__":
+-    main()
+\ No newline at end of file
++    main()
+--- a/dashboard.py
++++ b/dashboard.py
+@@ -1266,18 +1266,21 @@
+     os.makedirs(out_dir, exist_ok=True)
+ 
+     chartjs_src  = os.path.join(BASE_DIR, "chartjs.min.js")
++    if not os.path.isfile(chartjs_src):
++        chartjs_src = os.path.join(BASE_DIR, "chart.js")
+     chartjs_dest = os.path.join(out_dir, "chart.js")
+ 
+-    if os.path.exists(chartjs_src):
++    if os.path.isfile(chartjs_src):
+         import shutil
+-        shutil.copy2(chartjs_src, chartjs_dest)
++        if not os.path.exists(chartjs_dest) or not os.path.samefile(chartjs_src, chartjs_dest):
++            shutil.copy2(chartjs_src, chartjs_dest)
+         print(f"  Chart.js:  {chartjs_dest} (offline mode)")
+     else:
+         html = html.replace(
+             '<script src="chart.js"></script>',
+             '<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>'
+         )
+-        print(f"  Chart.js:  CDN fallback (chartjs.min.js not found next to dashboard.py)")
++        print(f"  Chart.js:  CDN fallback (local Chart.js bundle not found next to dashboard.py)")
+ 
+     with open(out, "w", encoding="utf-8") as f:
+         f.write(html)
+@@ -1288,4 +1291,4 @@
+ 
+ 
+ if __name__ == "__main__":
+-    main()
+\ No newline at end of file
++    main()

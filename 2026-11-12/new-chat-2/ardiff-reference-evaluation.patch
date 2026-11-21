@@ -1,0 +1,235 @@
+--- a/README.md
++++ b/README.md
+@@ -200,7 +200,7 @@
+ ```
+ Tasks completed:          15/15
+ Total clusters:           19
+-Clusters passing tests:   19
++Clusters agreeing with largest cluster: 19
+ Fixed by feedback loop:   4
+ ARDiff pairs — equiv:     77
+ ARDiff pairs — non-equiv: 6
+@@ -641,6 +641,37 @@
+ 
+ ## Thesis evaluation
+ 
++### Scoring repairs against the benchmark reference
++
++The pipeline reconstructs the benchmark's canonical Java method from its
++declaration and solution body. It compiles and runs the supplied JVM tests
++with assertions enabled before accepting that method as a reference. ARDiff
++then compares each initial and final cluster representative with the checked
++reference using the same target method and precondition as clustering.
++Repeated source text is scored once per task. Reference scoring runs after
++the repair loop, and the canonical solution is never sent to the model.
++
++The results JSON records the JVM check at
++`tasks[].reference_evaluation.validation` and the bounded verdicts at
++`tasks[].final_results[].reference_evaluation.initial` and `.final`.
++Each comparison retains its solver output and any counterexample. A missing
++or failed reference check, or an inconclusive solver comparison, gives an
++`UNKNOWN` score. Passing the supplied tests qualifies the reference for
++this experiment. The strength of the result still depends on the reference,
++the modeled input domain, and the verifier's observable behavior.
++
++The existing `passed` and `clusters_fixed_by_feedback` fields describe
++agreement with the largest generated cluster. The independent
++`summary.reference_repairs` counters use attempted repairs as the
++denominator. They report equivalent, non-equivalent, and unknown outcomes,
++along with repairs that matched the cluster while disagreeing with the
++reference. A correction against the reference requires an initial
++non-equivalence verdict and a final equivalence verdict.
++
++```powershell
++python -m unittest discover -s tests -p test_ardiff_reference_evaluation.py -v
++```
++
+ ### Reproducible numeric pilot
+ 
+ The numeric boundary panel compares solver verdicts with an independently
+--- a/run_pipeline.py
++++ b/run_pipeline.py
+@@ -11,6 +11,7 @@
+ from pipeline.llm_generator import generate_programs
+ from pipeline.cluster_builder import build_clusters
+ from pipeline.feedback_loop import run_feedback_loop
++from pipeline.reference_evaluation import evaluate_reference
+ from pipeline.ardiff_runner import cleanup_ardiff_workspace
+ from config import LLM_N_PROGRAMS, LLM_TEMPERATURE, MAX_ITERATIONS, LLM_MODEL, BASE_DIR, RESULTS_DIR, LOGS_DIR, TASK_LIMIT
+ 
+@@ -81,6 +82,10 @@
+         "total_clusters":             0,
+         "clusters_passed":            0,
+         "clusters_fixed_by_feedback": 0,
++        "reference_repairs": {
++            "attempted": 0, "equivalent": 0, "non_equivalent": 0, "unknown": 0,
++            "majority_agreement_reference_mismatch": 0, "corrected_against_reference": 0,
++        },
+         "total_ardiff_pairs":         0,
+         "ardiff_equivalent":          0,
+         # Subset of ardiff_equivalent decided because the two programs are
+@@ -193,6 +198,13 @@
+                                               max_iterations=MAX_ITERATIONS,
+                                               pairs=cluster_result["pairs"])
+ 
++            print("  Scoring against the benchmark reference...")
++            reference_evaluation = evaluate_reference(
++                task, cluster_result["clusters"], final_results, precondition,
++            )
++            for key, count in reference_evaluation["repairs"].items():
++                summary["reference_repairs"][key] += count
++
+             # ── Step 5: Update ARDiff output files after feedback ───
+             # Preserve the original comparisons and write successful repair verdicts separately.
+             # The majority cluster's representative is NOT always program index 0 —
+@@ -240,6 +252,7 @@
+                 "clusters":         cluster_result["clusters"],
+                 "cluster_pairs":    cluster_result["pairs"],
+                 "final_results":    final_results,
++                "reference_evaluation": reference_evaluation,
+                 "n_clusters":       cluster_result["n_clusters"],
+                 "n_ardiff_errors":  cluster_result["n_errors"],
+                 "clusters_passed":  passed,
+@@ -297,8 +310,14 @@
+     print(f"  Tasks completed:          {summary['tasks_completed']}/{summary['total_tasks']}")
+     print(f"  Tasks failed:             {summary['tasks_failed']}")
+     print(f"  Total clusters:           {summary['total_clusters']}")
+-    print(f"  Clusters passing tests:   {summary['clusters_passed']}")
++    print(f"  Clusters agreeing with largest cluster: {summary['clusters_passed']}")
+     print(f"  Fixed by feedback loop:   {summary['clusters_fixed_by_feedback']}")
++    scored = summary["reference_repairs"]
++    print(f"  Reference-scored repairs: {scored['attempted']} attempted, "
++          f"{scored['equivalent']} equivalent, {scored['non_equivalent']} non-equivalent, "
++          f"{scored['unknown']} unknown")
++    print(f"  Majority agreement with reference mismatch: {scored['majority_agreement_reference_mismatch']}")
++    print(f"  Corrections confirmed against reference: {scored['corrected_against_reference']}")
+     print(f"  ARDiff pairs — equiv:     {summary['ardiff_equivalent']}")
+     print(f"  ARDiff pairs — non-equiv: {summary['ardiff_nonequivalent']}")
+     print(f"  ARDiff pairs — unclear:   {summary['ardiff_unclear']}")
+--- /dev/null
++++ b/pipeline/reference_evaluation.py
+@@ -0,0 +1,57 @@
++"""Score candidate behavior against the benchmark's checked Java reference."""
++
++from pipeline.ardiff_runner import cleanup_ardiff_workspace, run_ardiff
++from pipeline.spec_tester import run_tests
++from pipeline.task_loader import get_target_method_name, get_task_id, get_task_solution, get_task_test
++
++_VERDICTS = {True: "EQUIVALENT", False: "NON_EQUIVALENT", None: "UNKNOWN"}
++
++
++def evaluate_reference(task: dict, clusters: list, final_results: list,
++                       precondition: str | None = None) -> dict:
++    """Compare initial and final representatives under the clustering precondition."""
++    task_id = get_task_id(task) + "_reference"
++    declaration, solution, tests = task.get("declaration"), get_task_solution(task), get_task_test(task)
++    reference = (declaration + "\n" + solution) if declaration and solution else None
++    if not reference or not tests:
++        validation = {"passed": None, "error": "Benchmark reference or JVM tests unavailable"}
++    else:
++        try:
++            validation = run_tests(reference, tests, task_id)
++        except OSError as error:
++            validation = {"passed": None, "error": f"Reference JVM check could not run: {error}"}
++
++    scores = {}
++    target_method = get_target_method_name(task)
++
++    def compare(candidate: str) -> dict:
++        if candidate not in scores:
++            if validation["passed"] is True:
++                try:
++                    result = run_ardiff(reference, candidate, task_id, len(scores) + 1,
++                                        target_method=target_method, precondition=precondition)
++                except OSError as error:
++                    result = {"equivalent": None, "error": f"Reference comparison could not run: {error}"}
++            else:
++                result = {"equivalent": None, "error": validation["error"]}
++            scores[candidate] = {**result, "verdict": _VERDICTS[result["equivalent"]]}
++        return scores[candidate]
++
++    counts = {"attempted": 0, "equivalent": 0, "non_equivalent": 0, "unknown": 0,
++              "majority_agreement_reference_mismatch": 0, "corrected_against_reference": 0}
++    try:
++        for final in final_results:
++            initial = compare(clusters[final["cluster_id"]]["programs"][0])
++            outcome = compare(final["final_program"])
++            final["reference_evaluation"] = {"initial": initial, "final": outcome}
++            if final["iterations"] > 0:
++                counts["attempted"] += 1
++                counts[outcome["verdict"].lower()] += 1
++                if final["passed"] and outcome["equivalent"] is False:
++                    counts["majority_agreement_reference_mismatch"] += 1
++                if initial["equivalent"] is False and outcome["equivalent"] is True:
++                    counts["corrected_against_reference"] += 1
++    finally:
++        cleanup_ardiff_workspace(task_id)
++
++    return {"validation": validation, "repairs": counts}
+--- /dev/null
++++ b/tests/test_ardiff_reference_evaluation.py
+@@ -0,0 +1,64 @@
++"""Reference scoring tests covering agreement with a shared wrong answer."""
++
++import unittest
++from unittest.mock import patch
++
++from pipeline.reference_evaluation import evaluate_reference
++from pipeline.task_loader import load_single_task
++
++
++class ReferenceEvaluationTests(unittest.TestCase):
++    def test_benchmark_reference_distinguishes_agreement_from_correction(self):
++        task = load_single_task("Java/1")
++        reference = task["declaration"] + "\n" + task["canonical_solution"]
++        wrong = reference.replace("sum + arr[i]", "sum - arr[i]")
++        self.assertNotEqual(wrong, reference)
++        clusters = [{"programs": [wrong]}, {"programs": [wrong]}, {"programs": [wrong]}]
++        results = [
++            {"cluster_id": 0, "iterations": 0, "passed": True, "final_program": wrong},
++            {"cluster_id": 1, "iterations": 1, "passed": True, "final_program": wrong},
++            {"cluster_id": 2, "iterations": 1, "passed": False, "final_program": reference},
++        ]
++
++        report = evaluate_reference(task, clusters, results)
++        self.assertIs(report["validation"]["passed"], True, report["validation"])
++        self.assertEqual(results[0]["reference_evaluation"]["final"]["verdict"], "NON_EQUIVALENT")
++        self.assertEqual(results[1]["reference_evaluation"]["final"]["verdict"], "NON_EQUIVALENT")
++        self.assertEqual(results[2]["reference_evaluation"]["initial"]["verdict"], "NON_EQUIVALENT")
++        self.assertEqual(results[2]["reference_evaluation"]["final"]["verdict"], "EQUIVALENT")
++        self.assertEqual(report["repairs"], {
++            "attempted": 2, "equivalent": 1, "non_equivalent": 1, "unknown": 0,
++            "majority_agreement_reference_mismatch": 1, "corrected_against_reference": 1,
++        })
++
++    def test_reference_failing_benchmark_tests_abstains(self):
++        task = load_single_task("Java/1")
++        clusters = [{"programs": ["first"]}]
++        results = [{"cluster_id": 0, "iterations": 1, "passed": True, "final_program": "second"}]
++        with patch("pipeline.reference_evaluation.run_tests",
++                   return_value={"passed": False, "error": "AssertionError"}), \
++                patch("pipeline.reference_evaluation.run_ardiff") as verifier:
++            report = evaluate_reference(task, clusters, results)
++        verifier.assert_not_called()
++        self.assertEqual(report["repairs"]["unknown"], 1)
++        self.assertEqual(report["repairs"]["equivalent"], 0)
++        self.assertEqual(results[0]["reference_evaluation"]["final"]["verdict"], "UNKNOWN")
++
++    def test_precondition_reaches_reference_comparison_and_reuses_unchanged_program(self):
++        task = load_single_task("Java/1")
++        clusters = [{"programs": ["same"]}]
++        results = [{"cluster_id": 0, "iterations": 1, "passed": True, "final_program": "same"}]
++        with patch("pipeline.reference_evaluation.run_tests",
++                   return_value={"passed": True, "error": None}), \
++                patch("pipeline.reference_evaluation.run_ardiff",
++                      return_value={"equivalent": True, "error": None}) as verifier:
++            report = evaluate_reference(task, clusters, results, precondition="p0 != null")
++        verifier.assert_called_once()
++        self.assertEqual(verifier.call_args.kwargs["precondition"], "p0 != null")
++        self.assertEqual(verifier.call_args.args[1], "same")
++        self.assertEqual(report["repairs"]["equivalent"], 1)
++        self.assertEqual(report["repairs"]["corrected_against_reference"], 0)
++
++
++if __name__ == "__main__":
++    unittest.main()

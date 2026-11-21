@@ -20,6 +20,15 @@ class BookingResponse(BaseModel):
     total_amount: Decimal
 
 
+class RefundRequestCreate(BaseModel):
+    reason: str = Field(default="Changed travel plans", min_length=3, max_length=500)
+
+
+class OperatorRefundReview(BaseModel):
+    status: Literal["reviewing", "approved", "rejected"]
+    review_note: str | None = Field(default=None, max_length=500)
+
+
 class NotificationResponse(BaseModel):
     id: str
     audience: Literal["rider", "operator"]
@@ -30,6 +39,34 @@ class NotificationResponse(BaseModel):
     trip_id: str | None = None
     read_at: datetime | None = None
     created_at: datetime
+
+
+class RiderProfileUpdate(BaseModel):
+    full_name: str | None = Field(default=None, min_length=2, max_length=120)
+    emergency_name: str | None = Field(default=None, max_length=120)
+    emergency_phone: str | None = Field(default=None, max_length=32)
+    emergency_relationship: Literal["Family", "Friend", "Other"] | None = None
+    share_trip_status: bool | None = None
+    preferred_language: Literal["English", "Amharic"] | None = None
+    trip_alerts: bool | None = None
+    payment_alerts: bool | None = None
+    service_alerts: bool | None = None
+    default_passengers: int | None = Field(default=None, ge=1, le=4)
+    seat_preference: Literal["Any", "Window", "Aisle"] | None = None
+
+
+class RiderAvatarUpload(BaseModel):
+    image_base64: str = Field(min_length=16, max_length=7_000_000)
+    content_type: Literal["image/jpeg", "image/png", "image/webp"]
+
+
+class SavedJourneyCreate(BaseModel):
+    journey_key: str = Field(min_length=3, max_length=500)
+    journey: dict
+
+
+class SavedJourneyUpdate(BaseModel):
+    alerts_enabled: bool
 
 
 class SeatHoldCreate(BaseModel):
@@ -57,13 +94,32 @@ class OperatorTripCreate(BaseModel):
     capacity: int = Field(gt=0, le=100)
 
 
-class DemoSessionCreate(BaseModel):
-    phone: str = Field(pattern=r"^\+251\d{9}$")
+class OperatorTripStatusUpdate(BaseModel):
+    is_bookable: bool
 
 
-class DemoSessionResponse(BaseModel):
-    user_id: str
-    phone: str
+class OperatorTripTrackingUpdate(BaseModel):
+    journey_status: Literal["scheduled", "boarding", "on_route", "delayed", "arrived", "cancelled"]
+    live_location_label: str | None = Field(default=None, max_length=120)
+    eta_minutes: int | None = Field(default=None, ge=0, le=1440)
+    progress_percent: int = Field(ge=0, le=100)
+
+
+class OperatorBoardingUpdate(BaseModel):
+    boarding_status: Literal["not_checked_in", "checked_in", "boarded", "no_show"]
+
+
+class OperatorTicketValidationRequest(BaseModel):
+    ticket_reference: str = Field(min_length=3, max_length=300)
+    trip_id: str
+
+
+class OperatorServiceAlertCreate(BaseModel):
+    route_id: str | None = None
+    service_type: Literal["city", "intercity"] | None = None
+    severity: Literal["good", "minor", "major"]
+    title: str = Field(min_length=3, max_length=120)
+    detail: str = Field(min_length=3, max_length=800)
 
 
 class TripResponse(BaseModel):

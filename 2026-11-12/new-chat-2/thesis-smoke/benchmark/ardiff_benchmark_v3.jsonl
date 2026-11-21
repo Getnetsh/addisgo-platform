@@ -1,0 +1,283 @@
+[
+  {
+    "task_id": "Java/201",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    I need a function that goes through an integer array\n    and adds everything up, then gives me the total.\n\n    Examples:\n    target(new int[]{1, 2, 3, 4, 5}) -> 15\n    target(new int[]{-1, 0, 1}) -> 0\n    target(new int[]{10, 20, 30}) -> 60\n    */\n    public int target(int[] arr) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int[] arr) {\n",
+    "canonical_solution": "        int sum = 0;\n        for (int i = 0; i < arr.length; i++) {\n            sum += arr[i];\n        }\n        return sum;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{1, 2, 3, 4, 5}) == 15 : \"Test 1 failed\";\n        assert sol.target(new int[]{-1, 0, 1}) == 0 : \"Test 2 failed\";\n        assert sol.target(new int[]{10, 20, 30}) == 60 : \"Test 3 failed\";\n        assert sol.target(new int[]{0}) == 0 : \"Test 4 failed\";\n        assert sol.target(new int[]{-5, -3, -2}) == -10 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/202",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Hey, can you find the biggest number in an integer array?\n    Just scan through and keep track of the largest one you see.\n\n    Examples:\n    target(new int[]{1, 2, 3, 4, 5}) -> 5\n    target(new int[]{-1, -5, -2}) -> -1\n    target(new int[]{10, 20, 30}) -> 30\n    */\n    public int target(int[] arr) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int[] arr) {\n",
+    "canonical_solution": "        int max = arr[0];\n        for (int i = 1; i < arr.length; i++) {\n            if (arr[i] > max) {\n                max = arr[i];\n            }\n        }\n        return max;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{1, 2, 3, 4, 5}) == 5 : \"Test 1 failed\";\n        assert sol.target(new int[]{-1, -5, -2}) == -1 : \"Test 2 failed\";\n        assert sol.target(new int[]{10, 20, 30}) == 30 : \"Test 3 failed\";\n        assert sol.target(new int[]{7}) == 7 : \"Test 4 failed\";\n        assert sol.target(new int[]{0, 0, 0}) == 0 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/203",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Opposite of finding the max — I want the smallest number\n    in the array. Walk through and return the minimum.\n\n    Examples:\n    target(new int[]{1, 2, 3, 4, 5}) -> 1\n    target(new int[]{-1, -5, -2}) -> -5\n    target(new int[]{10, 20, 30}) -> 10\n    */\n    public int target(int[] arr) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int[] arr) {\n",
+    "canonical_solution": "        int min = arr[0];\n        for (int i = 1; i < arr.length; i++) {\n            if (arr[i] < min) {\n                min = arr[i];\n            }\n        }\n        return min;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{1, 2, 3, 4, 5}) == 1 : \"Test 1 failed\";\n        assert sol.target(new int[]{-1, -5, -2}) == -5 : \"Test 2 failed\";\n        assert sol.target(new int[]{10, 20, 30}) == 10 : \"Test 3 failed\";\n        assert sol.target(new int[]{7}) == 7 : \"Test 4 failed\";\n        assert sol.target(new int[]{0, 0, 0}) == 0 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/204",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Count how many even numbers are hiding in this array.\n    A number is even if dividing by 2 leaves no remainder.\n\n    Examples:\n    target(new int[]{1, 2, 3, 4, 5}) -> 2\n    target(new int[]{2, 4, 6, 8}) -> 4\n    target(new int[]{1, 3, 5}) -> 0\n    */\n    public int target(int[] arr) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int[] arr) {\n",
+    "canonical_solution": "        int count = 0;\n        for (int i = 0; i < arr.length; i++) {\n            if (arr[i] % 2 == 0) {\n                count++;\n            }\n        }\n        return count;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{1, 2, 3, 4, 5}) == 2 : \"Test 1 failed\";\n        assert sol.target(new int[]{2, 4, 6, 8}) == 4 : \"Test 2 failed\";\n        assert sol.target(new int[]{1, 3, 5}) == 0 : \"Test 3 failed\";\n        assert sol.target(new int[]{0, 1, 2}) == 2 : \"Test 4 failed\";\n        assert sol.target(new int[]{-2, -3, -4}) == 2 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/205",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Similar to counting evens but this time I want the odd ones.\n    Go through the array and count numbers that are not divisible by 2.\n\n    Examples:\n    target(new int[]{1, 2, 3, 4, 5}) -> 3\n    target(new int[]{2, 4, 6, 8}) -> 0\n    target(new int[]{1, 3, 5}) -> 3\n    */\n    public int target(int[] arr) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int[] arr) {\n",
+    "canonical_solution": "        int count = 0;\n        for (int i = 0; i < arr.length; i++) {\n            if (arr[i] % 2 != 0) {\n                count++;\n            }\n        }\n        return count;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{1, 2, 3, 4, 5}) == 3 : \"Test 1 failed\";\n        assert sol.target(new int[]{2, 4, 6, 8}) == 0 : \"Test 2 failed\";\n        assert sol.target(new int[]{1, 3, 5}) == 3 : \"Test 3 failed\";\n        assert sol.target(new int[]{0, 1, 2}) == 1 : \"Test 4 failed\";\n        assert sol.target(new int[]{-1, -2, -3}) == 2 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/206",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Given an array and two boundary values low and high,\n    tell me how many numbers fall inside that range (both ends included).\n\n    Examples:\n    target(new int[]{1, 2, 3, 4, 5}, 2, 4) -> 3\n    target(new int[]{10, 20, 30}, 5, 15) -> 1\n    target(new int[]{1, 2, 3}, 10, 20) -> 0\n    */\n    public int target(int[] arr, int low, int high) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int[] arr, int low, int high) {\n",
+    "canonical_solution": "        int count = 0;\n        for (int i = 0; i < arr.length; i++) {\n            if (arr[i] >= low && arr[i] <= high) {\n                count++;\n            }\n        }\n        return count;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{1, 2, 3, 4, 5}, 2, 4) == 3 : \"Test 1 failed\";\n        assert sol.target(new int[]{10, 20, 30}, 5, 15) == 1 : \"Test 2 failed\";\n        assert sol.target(new int[]{1, 2, 3}, 10, 20) == 0 : \"Test 3 failed\";\n        assert sol.target(new int[]{5, 5, 5}, 5, 5) == 3 : \"Test 4 failed\";\n        assert sol.target(new int[]{-3, -1, 0, 2}, -2, 1) == 3 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/207",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Instead of summing, I want you to multiply all the numbers\n    together and return the final product.\n\n    Examples:\n    target(new int[]{1, 2, 3, 4}) -> 24\n    target(new int[]{-1, 2, -3}) -> 6\n    target(new int[]{5}) -> 5\n    */\n    public int target(int[] arr) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int[] arr) {\n",
+    "canonical_solution": "        int product = 1;\n        for (int i = 0; i < arr.length; i++) {\n            product *= arr[i];\n        }\n        return product;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{1, 2, 3, 4}) == 24 : \"Test 1 failed\";\n        assert sol.target(new int[]{-1, 2, -3}) == 6 : \"Test 2 failed\";\n        assert sol.target(new int[]{5}) == 5 : \"Test 3 failed\";\n        assert sol.target(new int[]{0, 1, 2}) == 0 : \"Test 4 failed\";\n        assert sol.target(new int[]{-1, -1, -1}) == -1 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/208",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Add up all integers starting from a up to b (inclusive).\n    So if a=1 and b=5, you return 1+2+3+4+5 = 15.\n\n    Examples:\n    target(1, 5) -> 15\n    target(0, 10) -> 55\n    target(-2, 2) -> 0\n    */\n    public int target(int a, int b) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int a, int b) {\n",
+    "canonical_solution": "        int sum = 0;\n        for (int i = a; i <= b; i++) {\n            sum += i;\n        }\n        return sum;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(1, 5) == 15 : \"Test 1 failed\";\n        assert sol.target(0, 10) == 55 : \"Test 2 failed\";\n        assert sol.target(-2, 2) == 0 : \"Test 3 failed\";\n        assert sol.target(5, 5) == 5 : \"Test 4 failed\";\n        assert sol.target(-3, -1) == -6 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/209",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Classic math problem — compute the factorial of n.\n    That's n * (n-1) * ... * 2 * 1. And factorial of 0 is 1.\n\n    Examples:\n    target(5) -> 120\n    target(0) -> 1\n    target(3) -> 6\n    */\n    public int target(int n) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int n) {\n",
+    "canonical_solution": "        int result = 1;\n        for (int i = 2; i <= n; i++) {\n            result *= i;\n        }\n        return result;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(5) == 120 : \"Test 1 failed\";\n        assert sol.target(0) == 1 : \"Test 2 failed\";\n        assert sol.target(3) == 6 : \"Test 3 failed\";\n        assert sol.target(1) == 1 : \"Test 4 failed\";\n        assert sol.target(4) == 24 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/210",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Return the nth number in the Fibonacci sequence.\n    Remember it starts: 0, 1, 1, 2, 3, 5, 8, 13 ...\n    So fib(0)=0, fib(1)=1, fib(7)=13.\n\n    Examples:\n    target(0) -> 0\n    target(1) -> 1\n    target(7) -> 13\n    */\n    public int target(int n) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int n) {\n",
+    "canonical_solution": "        if (n <= 0) return 0;\n        if (n == 1) return 1;\n        int a = 0, b = 1;\n        for (int i = 2; i <= n; i++) {\n            int temp = a + b;\n            a = b;\n            b = temp;\n        }\n        return b;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(0) == 0 : \"Test 1 failed\";\n        assert sol.target(1) == 1 : \"Test 2 failed\";\n        assert sol.target(7) == 13 : \"Test 3 failed\";\n        assert sol.target(2) == 1 : \"Test 4 failed\";\n        assert sol.target(10) == 55 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/211",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Check whether the array is already sorted from smallest to largest.\n    Return true if it is, false if something is out of order.\n\n    Examples:\n    target(new int[]{1, 2, 3, 4, 5}) -> true\n    target(new int[]{1, 3, 2, 4, 5}) -> false\n    target(new int[]{1, 1, 1}) -> true\n    */\n    public boolean target(int[] arr) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public boolean target(int[] arr) {\n",
+    "canonical_solution": "        for (int i = 0; i < arr.length - 1; i++) {\n            if (arr[i] > arr[i + 1]) {\n                return false;\n            }\n        }\n        return true;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{1, 2, 3, 4, 5}) == true : \"Test 1 failed\";\n        assert sol.target(new int[]{1, 3, 2, 4, 5}) == false : \"Test 2 failed\";\n        assert sol.target(new int[]{1, 1, 1}) == true : \"Test 3 failed\";\n        assert sol.target(new int[]{5, 4, 3}) == false : \"Test 4 failed\";\n        assert sol.target(new int[]{1}) == true : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/212",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Simple search: does the value val appear anywhere in the array?\n    Return true if found, false if not.\n\n    Examples:\n    target(new int[]{1, 2, 3, 4, 5}, 3) -> true\n    target(new int[]{1, 2, 3, 4, 5}, 6) -> false\n    target(new int[]{10, 20, 30}, 20) -> true\n    */\n    public boolean target(int[] arr, int val) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public boolean target(int[] arr, int val) {\n",
+    "canonical_solution": "        for (int i = 0; i < arr.length; i++) {\n            if (arr[i] == val) {\n                return true;\n            }\n        }\n        return false;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{1, 2, 3, 4, 5}, 3) == true : \"Test 1 failed\";\n        assert sol.target(new int[]{1, 2, 3, 4, 5}, 6) == false : \"Test 2 failed\";\n        assert sol.target(new int[]{10, 20, 30}, 20) == true : \"Test 3 failed\";\n        assert sol.target(new int[]{}, 5) == false : \"Test 4 failed\";\n        assert sol.target(new int[]{-1, 0, 1}, 0) == true : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/213",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Find the largest value in the array, then count\n    how many times it shows up.\n\n    Examples:\n    target(new int[]{1, 3, 3, 2, 3}) -> 3\n    target(new int[]{5, 5, 5, 5}) -> 4\n    target(new int[]{1, 2, 3}) -> 1\n    */\n    public int target(int[] arr) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int[] arr) {\n",
+    "canonical_solution": "        int max = arr[0];\n        for (int i = 1; i < arr.length; i++) {\n            if (arr[i] > max) max = arr[i];\n        }\n        int count = 0;\n        for (int i = 0; i < arr.length; i++) {\n            if (arr[i] == max) count++;\n        }\n        return count;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{1, 3, 3, 2, 3}) == 3 : \"Test 1 failed\";\n        assert sol.target(new int[]{5, 5, 5, 5}) == 4 : \"Test 2 failed\";\n        assert sol.target(new int[]{1, 2, 3}) == 1 : \"Test 3 failed\";\n        assert sol.target(new int[]{-1, -1, 0}) == 1 : \"Test 4 failed\";\n        assert sol.target(new int[]{7}) == 1 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/214",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Compare two arrays position by position and count\n    how many spots have identical values.\n\n    Examples:\n    target(new int[]{1, 2, 3}, new int[]{1, 5, 3}) -> 2\n    target(new int[]{1, 2, 3}, new int[]{4, 5, 6}) -> 0\n    target(new int[]{1, 2, 3}, new int[]{1, 2, 3}) -> 3\n    */\n    public int target(int[] a, int[] b) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int[] a, int[] b) {\n",
+    "canonical_solution": "        int count = 0;\n        for (int i = 0; i < a.length; i++) {\n            if (a[i] == b[i]) count++;\n        }\n        return count;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{1, 2, 3}, new int[]{1, 5, 3}) == 2 : \"Test 1 failed\";\n        assert sol.target(new int[]{1, 2, 3}, new int[]{4, 5, 6}) == 0 : \"Test 2 failed\";\n        assert sol.target(new int[]{1, 2, 3}, new int[]{1, 2, 3}) == 3 : \"Test 3 failed\";\n        assert sol.target(new int[]{0, 0}, new int[]{0, 1}) == 1 : \"Test 4 failed\";\n        assert sol.target(new int[]{5}, new int[]{5}) == 1 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/215",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Add up only the even numbers from 0 all the way up to n.\n    Skip the odd ones completely.\n\n    Examples:\n    target(10) -> 30\n    target(5) -> 6\n    target(0) -> 0\n    */\n    public int target(int n) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int n) {\n",
+    "canonical_solution": "        int sum = 0;\n        for (int i = 0; i <= n; i++) {\n            if (i % 2 == 0) sum += i;\n        }\n        return sum;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(10) == 30 : \"Test 1 failed\";\n        assert sol.target(5) == 6 : \"Test 2 failed\";\n        assert sol.target(0) == 0 : \"Test 3 failed\";\n        assert sol.target(1) == 0 : \"Test 4 failed\";\n        assert sol.target(4) == 6 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/216",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Compute the average of all numbers in the array.\n    Make sure you return a double so decimal results are kept.\n\n    Examples:\n    target(new int[]{1, 2, 3, 4, 5}) -> 3.0\n    target(new int[]{10, 20}) -> 15.0\n    target(new int[]{7}) -> 7.0\n    */\n    public double target(int[] arr) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public double target(int[] arr) {\n",
+    "canonical_solution": "        int sum = 0;\n        for (int i = 0; i < arr.length; i++) {\n            sum += arr[i];\n        }\n        return (double) sum / arr.length;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{1, 2, 3, 4, 5}) == 3.0 : \"Test 1 failed\";\n        assert sol.target(new int[]{10, 20}) == 15.0 : \"Test 2 failed\";\n        assert sol.target(new int[]{7}) == 7.0 : \"Test 3 failed\";\n        assert sol.target(new int[]{0, 0, 0}) == 0.0 : \"Test 4 failed\";\n        assert sol.target(new int[]{-4, 4}) == 0.0 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/217",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    A number is prime if nothing divides it except 1 and itself.\n    Return true if n is prime, false if it has other divisors.\n\n    Examples:\n    target(2) -> true\n    target(9) -> false\n    target(13) -> true\n    */\n    public boolean target(int n) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public boolean target(int n) {\n",
+    "canonical_solution": "        if (n < 2) return false;\n        for (int i = 2; i * i <= n; i++) {\n            if (n % i == 0) return false;\n        }\n        return true;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(2) == true : \"Test 1 failed\";\n        assert sol.target(9) == false : \"Test 2 failed\";\n        assert sol.target(13) == true : \"Test 3 failed\";\n        assert sol.target(1) == false : \"Test 4 failed\";\n        assert sol.target(17) == true : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/218",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Find the position (index) of the largest element in the array.\n    If the max appears multiple times, return the first position.\n\n    Examples:\n    target(new int[]{1, 3, 2, 3, 1}) -> 1\n    target(new int[]{5, 5, 5}) -> 0\n    target(new int[]{10, 20, 30}) -> 2\n    */\n    public int target(int[] arr) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int[] arr) {\n",
+    "canonical_solution": "        int maxIdx = 0;\n        for (int i = 1; i < arr.length; i++) {\n            if (arr[i] > arr[maxIdx]) {\n                maxIdx = i;\n            }\n        }\n        return maxIdx;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{1, 3, 2, 3, 1}) == 1 : \"Test 1 failed\";\n        assert sol.target(new int[]{5, 5, 5}) == 0 : \"Test 2 failed\";\n        assert sol.target(new int[]{10, 20, 30}) == 2 : \"Test 3 failed\";\n        assert sol.target(new int[]{7}) == 0 : \"Test 4 failed\";\n        assert sol.target(new int[]{-1, -2, -3}) == 0 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/219",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Go through the array and count how many numbers\n    are strictly greater than zero.\n\n    Examples:\n    target(new int[]{-1, 0, 1, 2, -3}) -> 2\n    target(new int[]{1, 2, 3}) -> 3\n    target(new int[]{-1, -2, -3}) -> 0\n    */\n    public int target(int[] arr) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int[] arr) {\n",
+    "canonical_solution": "        int count = 0;\n        for (int i = 0; i < arr.length; i++) {\n            if (arr[i] > 0) count++;\n        }\n        return count;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{-1, 0, 1, 2, -3}) == 2 : \"Test 1 failed\";\n        assert sol.target(new int[]{1, 2, 3}) == 3 : \"Test 2 failed\";\n        assert sol.target(new int[]{-1, -2, -3}) == 0 : \"Test 3 failed\";\n        assert sol.target(new int[]{0}) == 0 : \"Test 4 failed\";\n        assert sol.target(new int[]{5, -5, 0}) == 1 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/220",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    How spread out is the data? Return the gap between\n    the largest and smallest values in the array.\n\n    Examples:\n    target(new int[]{1, 2, 3, 4, 5}) -> 4\n    target(new int[]{-5, 0, 5}) -> 10\n    target(new int[]{7, 7, 7}) -> 0\n    */\n    public int target(int[] arr) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int[] arr) {\n",
+    "canonical_solution": "        int max = arr[0], min = arr[0];\n        for (int i = 1; i < arr.length; i++) {\n            if (arr[i] > max) max = arr[i];\n            if (arr[i] < min) min = arr[i];\n        }\n        return max - min;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{1, 2, 3, 4, 5}) == 4 : \"Test 1 failed\";\n        assert sol.target(new int[]{-5, 0, 5}) == 10 : \"Test 2 failed\";\n        assert sol.target(new int[]{7, 7, 7}) == 0 : \"Test 3 failed\";\n        assert sol.target(new int[]{1}) == 0 : \"Test 4 failed\";\n        assert sol.target(new int[]{-3, 3}) == 6 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/221",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Take an integer and add up all its digits.\n    So 123 becomes 1+2+3 = 6. Assume n is non-negative.\n\n    Examples:\n    target(123) -> 6\n    target(9) -> 9\n    target(100) -> 1\n    */\n    public int target(int n) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int n) {\n",
+    "canonical_solution": "        int sum = 0;\n        while (n > 0) {\n            sum += n % 10;\n            n /= 10;\n        }\n        return sum;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(123) == 6 : \"Test 1 failed\";\n        assert sol.target(9) == 9 : \"Test 2 failed\";\n        assert sol.target(100) == 1 : \"Test 3 failed\";\n        assert sol.target(0) == 0 : \"Test 4 failed\";\n        assert sol.target(999) == 27 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/222",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Count how many times a specific value x appears in the array.\n    Simple frequency count.\n\n    Examples:\n    target(new int[]{1, 2, 1, 3, 1}, 1) -> 3\n    target(new int[]{5, 5, 5}, 5) -> 3\n    target(new int[]{1, 2, 3}, 4) -> 0\n    */\n    public int target(int[] arr, int x) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int[] arr, int x) {\n",
+    "canonical_solution": "        int count = 0;\n        for (int i = 0; i < arr.length; i++) {\n            if (arr[i] == x) count++;\n        }\n        return count;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{1, 2, 1, 3, 1}, 1) == 3 : \"Test 1 failed\";\n        assert sol.target(new int[]{5, 5, 5}, 5) == 3 : \"Test 2 failed\";\n        assert sol.target(new int[]{1, 2, 3}, 4) == 0 : \"Test 3 failed\";\n        assert sol.target(new int[]{0, 0, 1}, 0) == 2 : \"Test 4 failed\";\n        assert sol.target(new int[]{-1, -1}, -1) == 2 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/223",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Count how many negative numbers are in the array.\n    Zero does not count as negative.\n\n    Examples:\n    target(new int[]{-1, 0, 1, -2}) -> 2\n    target(new int[]{1, 2, 3}) -> 0\n    target(new int[]{-5}) -> 1\n    */\n    public int target(int[] arr) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int[] arr) {\n",
+    "canonical_solution": "        int count = 0;\n        for (int i = 0; i < arr.length; i++) {\n            if (arr[i] < 0) count++;\n        }\n        return count;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{-1, 0, 1, -2}) == 2 : \"Test 1 failed\";\n        assert sol.target(new int[]{1, 2, 3}) == 0 : \"Test 2 failed\";\n        assert sol.target(new int[]{-5}) == 1 : \"Test 3 failed\";\n        assert sol.target(new int[]{0, 0, 0}) == 0 : \"Test 4 failed\";\n        assert sol.target(new int[]{-1, -2, -3}) == 3 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/224",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Count how many values in the array are divisible by k.\n    Assume k is greater than zero.\n\n    Examples:\n    target(new int[]{2, 3, 4, 6, 9}, 3) -> 3\n    target(new int[]{1, 2, 3, 4, 5}, 2) -> 2\n    target(new int[]{7, 11, 13}, 5) -> 0\n    */\n    public int target(int[] arr, int k) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int[] arr, int k) {\n",
+    "canonical_solution": "        int count = 0;\n        for (int i = 0; i < arr.length; i++) {\n            if (arr[i] % k == 0) count++;\n        }\n        return count;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{2, 3, 4, 6, 9}, 3) == 3 : \"Test 1 failed\";\n        assert sol.target(new int[]{1, 2, 3, 4, 5}, 2) == 2 : \"Test 2 failed\";\n        assert sol.target(new int[]{7, 11, 13}, 5) == 0 : \"Test 3 failed\";\n        assert sol.target(new int[]{0, 5, 10}, 5) == 3 : \"Test 4 failed\";\n        assert sol.target(new int[]{1, 2, 3}, 1) == 3 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/225",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Return the sum of all elements at even indices (0, 2, 4, ...).\n    Ignore anything sitting at an odd position.\n\n    Examples:\n    target(new int[]{1, 2, 3, 4, 5}) -> 9\n    target(new int[]{10, 20, 30}) -> 40\n    target(new int[]{7}) -> 7\n    */\n    public int target(int[] arr) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int[] arr) {\n",
+    "canonical_solution": "        int sum = 0;\n        for (int i = 0; i < arr.length; i += 2) {\n            sum += arr[i];\n        }\n        return sum;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{1, 2, 3, 4, 5}) == 9 : \"Test 1 failed\";\n        assert sol.target(new int[]{10, 20, 30}) == 40 : \"Test 2 failed\";\n        assert sol.target(new int[]{7}) == 7 : \"Test 3 failed\";\n        assert sol.target(new int[]{2, 4}) == 2 : \"Test 4 failed\";\n        assert sol.target(new int[]{-1, 0, 1}) == 0 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/226",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Check if all elements in the array are the same value.\n    Return true if uniform, false if any differ.\n\n    Examples:\n    target(new int[]{1, 1, 1}) -> true\n    target(new int[]{1, 2, 1}) -> false\n    target(new int[]{5}) -> true\n    */\n    public boolean target(int[] arr) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public boolean target(int[] arr) {\n",
+    "canonical_solution": "        for (int i = 1; i < arr.length; i++) {\n            if (arr[i] != arr[0]) return false;\n        }\n        return true;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{1, 1, 1}) == true : \"Test 1 failed\";\n        assert sol.target(new int[]{1, 2, 1}) == false : \"Test 2 failed\";\n        assert sol.target(new int[]{5}) == true : \"Test 3 failed\";\n        assert sol.target(new int[]{0, 0, 0}) == true : \"Test 4 failed\";\n        assert sol.target(new int[]{-1, -1, 0}) == false : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/227",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Look through the array and find the first index where\n    value x appears. If it is not there at all, return -1.\n\n    Examples:\n    target(new int[]{1, 2, 3, 2, 1}, 2) -> 1\n    target(new int[]{5, 6, 7}, 4) -> -1\n    target(new int[]{3}, 3) -> 0\n    */\n    public int target(int[] arr, int x) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int[] arr, int x) {\n",
+    "canonical_solution": "        for (int i = 0; i < arr.length; i++) {\n            if (arr[i] == x) return i;\n        }\n        return -1;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{1, 2, 3, 2, 1}, 2) == 1 : \"Test 1 failed\";\n        assert sol.target(new int[]{5, 6, 7}, 4) == -1 : \"Test 2 failed\";\n        assert sol.target(new int[]{3}, 3) == 0 : \"Test 3 failed\";\n        assert sol.target(new int[]{0, -1, 0}, 0) == 0 : \"Test 4 failed\";\n        assert sol.target(new int[]{1, 2, 3}, 3) == 2 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/228",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Compute the dot product of two integer arrays of equal length.\n    Multiply each pair at the same index, then add those products up.\n\n    Examples:\n    target(new int[]{1, 2, 3}, new int[]{4, 5, 6}) -> 32\n    target(new int[]{1, 0}, new int[]{0, 1}) -> 0\n    target(new int[]{3}, new int[]{3}) -> 9\n    */\n    public int target(int[] a, int[] b) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int[] a, int[] b) {\n",
+    "canonical_solution": "        int sum = 0;\n        for (int i = 0; i < a.length; i++) {\n            sum += a[i] * b[i];\n        }\n        return sum;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{1, 2, 3}, new int[]{4, 5, 6}) == 32 : \"Test 1 failed\";\n        assert sol.target(new int[]{1, 0}, new int[]{0, 1}) == 0 : \"Test 2 failed\";\n        assert sol.target(new int[]{3}, new int[]{3}) == 9 : \"Test 3 failed\";\n        assert sol.target(new int[]{-1, 2}, new int[]{3, -4}) == -11 : \"Test 4 failed\";\n        assert sol.target(new int[]{0, 0}, new int[]{5, 5}) == 0 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/229",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Sum of squares: compute 1^2 + 2^2 + 3^2 + ... + n^2.\n    Return 0 when n is 0.\n\n    Examples:\n    target(3) -> 14\n    target(1) -> 1\n    target(0) -> 0\n    */\n    public int target(int n) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int n) {\n",
+    "canonical_solution": "        int sum = 0;\n        for (int i = 1; i <= n; i++) {\n            sum += i * i;\n        }\n        return sum;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(3) == 14 : \"Test 1 failed\";\n        assert sol.target(1) == 1 : \"Test 2 failed\";\n        assert sol.target(0) == 0 : \"Test 3 failed\";\n        assert sol.target(4) == 30 : \"Test 4 failed\";\n        assert sol.target(2) == 5 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/230",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Scan the array and check if any two next-door neighbors\n    have the same value. Return true if yes, false if no.\n\n    Examples:\n    target(new int[]{1, 2, 2, 3}) -> true\n    target(new int[]{1, 2, 3}) -> false\n    target(new int[]{5, 5}) -> true\n    */\n    public boolean target(int[] arr) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public boolean target(int[] arr) {\n",
+    "canonical_solution": "        for (int i = 0; i < arr.length - 1; i++) {\n            if (arr[i] == arr[i + 1]) return true;\n        }\n        return false;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{1, 2, 2, 3}) == true : \"Test 1 failed\";\n        assert sol.target(new int[]{1, 2, 3}) == false : \"Test 2 failed\";\n        assert sol.target(new int[]{5, 5}) == true : \"Test 3 failed\";\n        assert sol.target(new int[]{1}) == false : \"Test 4 failed\";\n        assert sol.target(new int[]{0, 1, 0}) == false : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/231",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Replace every negative number in the array with its\n    absolute value and return the total sum.\n\n    Examples:\n    target(new int[]{-1, 2, -3}) -> 6\n    target(new int[]{1, 2, 3}) -> 6\n    target(new int[]{0}) -> 0\n    */\n    public int target(int[] arr) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int[] arr) {\n",
+    "canonical_solution": "        int sum = 0;\n        for (int i = 0; i < arr.length; i++) {\n            sum += arr[i] < 0 ? -arr[i] : arr[i];\n        }\n        return sum;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{-1, 2, -3}) == 6 : \"Test 1 failed\";\n        assert sol.target(new int[]{1, 2, 3}) == 6 : \"Test 2 failed\";\n        assert sol.target(new int[]{0}) == 0 : \"Test 3 failed\";\n        assert sol.target(new int[]{-5, 5}) == 10 : \"Test 4 failed\";\n        assert sol.target(new int[]{0, 0, 0}) == 0 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/232",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Count the total number of divisors of n.\n    For example 6 has divisors 1, 2, 3, 6 so the answer is 4.\n    Assume n >= 1.\n\n    Examples:\n    target(6) -> 4\n    target(7) -> 2\n    target(1) -> 1\n    */\n    public int target(int n) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int n) {\n",
+    "canonical_solution": "        int count = 0;\n        for (int i = 1; i <= n; i++) {\n            if (n % i == 0) count++;\n        }\n        return count;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(6) == 4 : \"Test 1 failed\";\n        assert sol.target(7) == 2 : \"Test 2 failed\";\n        assert sol.target(1) == 1 : \"Test 3 failed\";\n        assert sol.target(12) == 6 : \"Test 4 failed\";\n        assert sol.target(4) == 3 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/233",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Is n a perfect square? Return true if some integer\n    multiplied by itself equals n, false otherwise.\n\n    Examples:\n    target(9) -> true\n    target(8) -> false\n    target(0) -> true\n    */\n    public boolean target(int n) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public boolean target(int n) {\n",
+    "canonical_solution": "        if (n < 0) return false;\n        int i = 0;\n        while (i * i <= n) {\n            if (i * i == n) return true;\n            i++;\n        }\n        return false;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(9) == true : \"Test 1 failed\";\n        assert sol.target(8) == false : \"Test 2 failed\";\n        assert sol.target(0) == true : \"Test 3 failed\";\n        assert sol.target(1) == true : \"Test 4 failed\";\n        assert sol.target(16) == true : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/234",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Find the second smallest distinct value in the array.\n    Assume there are at least two distinct elements.\n\n    Examples:\n    target(new int[]{3, 1, 4, 1, 5}) -> 3\n    target(new int[]{1, 2}) -> 2\n    target(new int[]{5, 3, 5}) -> 5\n    */\n    public int target(int[] arr) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int[] arr) {\n",
+    "canonical_solution": "        int min1 = Integer.MAX_VALUE, min2 = Integer.MAX_VALUE;\n        for (int i = 0; i < arr.length; i++) {\n            if (arr[i] < min1) {\n                min2 = min1;\n                min1 = arr[i];\n            } else if (arr[i] < min2 && arr[i] != min1) {\n                min2 = arr[i];\n            }\n        }\n        return min2;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{3, 1, 4, 1, 5}) == 3 : \"Test 1 failed\";\n        assert sol.target(new int[]{1, 2}) == 2 : \"Test 2 failed\";\n        assert sol.target(new int[]{5, 3, 5}) == 5 : \"Test 3 failed\";\n        assert sol.target(new int[]{1, 2, 3}) == 2 : \"Test 4 failed\";\n        assert sol.target(new int[]{-2, -1, 0}) == -1 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/235",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Is the sum of the array elements larger than their product?\n    Return true if sum > product, false otherwise.\n\n    Examples:\n    target(new int[]{1, 2, 3}) -> false\n    target(new int[]{1, 1, 5}) -> true\n    target(new int[]{2, 3}) -> false\n    */\n    public boolean target(int[] arr) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public boolean target(int[] arr) {\n",
+    "canonical_solution": "        int sum = 0, product = 1;\n        for (int i = 0; i < arr.length; i++) {\n            sum += arr[i];\n            product *= arr[i];\n        }\n        return sum > product;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{1, 2, 3}) == false : \"Test 1 failed\";\n        assert sol.target(new int[]{1, 1, 5}) == true : \"Test 2 failed\";\n        assert sol.target(new int[]{2, 3}) == false : \"Test 3 failed\";\n        assert sol.target(new int[]{1, 1, 1, 1}) == true : \"Test 4 failed\";\n        assert sol.target(new int[]{0, 5}) == true : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/236",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Compute n choose r — the number of ways to pick r items\n    from n without caring about order. Assume 0 <= r <= n <= 20.\n\n    Examples:\n    target(5, 2) -> 10\n    target(4, 0) -> 1\n    target(3, 3) -> 1\n    */\n    public int target(int n, int r) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int n, int r) {\n",
+    "canonical_solution": "        if (r == 0 || r == n) return 1;\n        int result = 1;\n        for (int i = 0; i < r; i++) {\n            result = result * (n - i) / (i + 1);\n        }\n        return result;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(5, 2) == 10 : \"Test 1 failed\";\n        assert sol.target(4, 0) == 1 : \"Test 2 failed\";\n        assert sol.target(3, 3) == 1 : \"Test 3 failed\";\n        assert sol.target(6, 3) == 20 : \"Test 4 failed\";\n        assert sol.target(1, 1) == 1 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/237",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Walk through the array and sum only the elements\n    at odd indices (positions 1, 3, 5, ...).\n\n    Examples:\n    target(new int[]{1, 2, 3, 4, 5}) -> 6\n    target(new int[]{10, 20, 30}) -> 20\n    target(new int[]{7, 3}) -> 3\n    */\n    public int target(int[] arr) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int[] arr) {\n",
+    "canonical_solution": "        int sum = 0;\n        for (int i = 1; i < arr.length; i += 2) {\n            sum += arr[i];\n        }\n        return sum;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{1, 2, 3, 4, 5}) == 6 : \"Test 1 failed\";\n        assert sol.target(new int[]{10, 20, 30}) == 20 : \"Test 2 failed\";\n        assert sol.target(new int[]{7, 3}) == 3 : \"Test 3 failed\";\n        assert sol.target(new int[]{5}) == 0 : \"Test 4 failed\";\n        assert sol.target(new int[]{-1, 4, -1, 4}) == 8 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/238",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Given an integer array, return true if it is\n    sorted in non-increasing (descending) order.\n\n    Examples:\n    target(new int[]{5, 4, 3, 2, 1}) -> true\n    target(new int[]{1, 2, 3}) -> false\n    target(new int[]{3, 3, 3}) -> true\n    */\n    public boolean target(int[] arr) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public boolean target(int[] arr) {\n",
+    "canonical_solution": "        for (int i = 0; i < arr.length - 1; i++) {\n            if (arr[i] < arr[i + 1]) return false;\n        }\n        return true;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{5, 4, 3, 2, 1}) == true : \"Test 1 failed\";\n        assert sol.target(new int[]{1, 2, 3}) == false : \"Test 2 failed\";\n        assert sol.target(new int[]{3, 3, 3}) == true : \"Test 3 failed\";\n        assert sol.target(new int[]{1}) == true : \"Test 4 failed\";\n        assert sol.target(new int[]{2, 1, 2}) == false : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/239",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Two arrays are given of equal length. Return how many\n    positions have values that differ between the two.\n\n    Examples:\n    target(new int[]{1, 2, 3}, new int[]{1, 5, 3}) -> 1\n    target(new int[]{1, 2, 3}, new int[]{4, 5, 6}) -> 3\n    target(new int[]{1, 2, 3}, new int[]{1, 2, 3}) -> 0\n    */\n    public int target(int[] a, int[] b) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public int target(int[] a, int[] b) {\n",
+    "canonical_solution": "        int count = 0;\n        for (int i = 0; i < a.length; i++) {\n            if (a[i] != b[i]) count++;\n        }\n        return count;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{1, 2, 3}, new int[]{1, 5, 3}) == 1 : \"Test 1 failed\";\n        assert sol.target(new int[]{1, 2, 3}, new int[]{4, 5, 6}) == 3 : \"Test 2 failed\";\n        assert sol.target(new int[]{1, 2, 3}, new int[]{1, 2, 3}) == 0 : \"Test 3 failed\";\n        assert sol.target(new int[]{0, 0}, new int[]{0, 1}) == 1 : \"Test 4 failed\";\n        assert sol.target(new int[]{5}, new int[]{5}) == 0 : \"Test 5 failed\";\n    }\n}"
+  },
+  {
+    "task_id": "Java/240",
+    "prompt": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    /**\n    Is every element in the array greater than zero?\n    Return true only if all values are strictly positive.\n\n    Examples:\n    target(new int[]{1, 2, 3}) -> true\n    target(new int[]{1, -1, 2}) -> false\n    target(new int[]{0, 1, 2}) -> false\n    */\n    public boolean target(int[] arr) {\n",
+    "declaration": "import java.util.*;\nimport java.lang.*;\n\nclass Solution {\n    public boolean target(int[] arr) {\n",
+    "canonical_solution": "        for (int i = 0; i < arr.length; i++) {\n            if (arr[i] <= 0) return false;\n        }\n        return true;\n    }\n}",
+    "test": "public class Main {\n    public static void main(String[] args) {\n        Solution sol = new Solution();\n        assert sol.target(new int[]{1, 2, 3}) == true : \"Test 1 failed\";\n        assert sol.target(new int[]{1, -1, 2}) == false : \"Test 2 failed\";\n        assert sol.target(new int[]{0, 1, 2}) == false : \"Test 3 failed\";\n        assert sol.target(new int[]{5}) == true : \"Test 4 failed\";\n        assert sol.target(new int[]{3, 3, 3}) == true : \"Test 5 failed\";\n    }\n}"
+  }
+
+]

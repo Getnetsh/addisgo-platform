@@ -709,6 +709,116 @@
   color: #9aa8a0;
 }
 
+.operationsToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid #edf1ee;
+  padding: 10px 19px;
+  background: #fbfdfb;
+}
+
+.tripSearch {
+  display: flex;
+  width: min(310px, 100%);
+  align-items: center;
+  gap: 8px;
+  border: 1px solid #dce7e0;
+  border-radius: 9px;
+  padding: 0 11px;
+  background: #fff;
+  color: #73847b;
+}
+
+.tripSearch:focus-within {
+  border-color: #6ea78b;
+  outline: 3px solid #dceee3;
+}
+
+.tripSearch input {
+  width: 100%;
+  height: 35px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 10px;
+}
+
+.statusFilters {
+  display: flex;
+  gap: 4px;
+  border-radius: 10px;
+  padding: 3px;
+  background: #edf4f0;
+}
+
+.statusFilters button {
+  min-height: 29px;
+  border: 0;
+  border-radius: 7px;
+  padding: 0 10px;
+  background: transparent;
+  color: #667970;
+  font-size: 9px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.statusFilters .statusFilterActive {
+  background: #fff;
+  color: var(--green);
+  box-shadow: 0 2px 7px #14472e14;
+}
+
+.pausedStatus {
+  background: #f1f3f2;
+  color: #66736c;
+}
+
+.pausedStatus > span {
+  background: #87928c;
+}
+
+.capacityWarning {
+  color: #c26b18 !important;
+  font-weight: 800;
+}
+
+.rowAction {
+  min-width: 63px;
+  min-height: 29px;
+  border: 1px solid #dce7e0;
+  border-radius: 8px;
+  background: #fff;
+  color: #17613d;
+  font-size: 9px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.rowAction:hover {
+  border-color: #87b89e;
+  background: #eef8f2;
+}
+
+.rowAction:disabled {
+  cursor: wait;
+  opacity: .55;
+}
+
+.rowActions { display: flex; gap: 6px; }
+.manifestAction { min-height: 29px; border: 0; border-radius: 8px; padding: 0 10px; background: #e8f7ee; color: #075d36; font-size: 9px; font-weight: 900; cursor: pointer; }
+.manifestAction:hover { background: #ccefd9; }
+
+.departureTable .noMatches {
+  height: 95px;
+  color: #7c8a82;
+  font-size: 11px;
+  text-align: center;
+}
+
 .tableWrap {
   overflow-x: auto;
 }
@@ -856,6 +966,505 @@
   color: #315746;
   font-weight: 800;
   text-decoration: none;
+}
+
+.manifestSection { scroll-margin-top: 74px; margin-top: 13px; border: 1px solid #e4ece7; border-radius: 17px; padding: 18px; background: #fff; box-shadow: 0 5px 16px #10442a13; }
+.manifestHeader, .manifestControls, .manifestBody, .seatControlTitle, .seatLegend { display: flex; align-items: center; }
+.manifestHeader { justify-content: space-between; gap: 20px; }
+.manifestHeader h2 { margin: 2px 0 4px; color: #102b21; font-size: 22px; }
+.manifestHeader p:last-child { margin: 0; color: #6c7e75; font-size: 11px; }
+.manifestControls { gap: 8px; }
+.manifestControls select, .manifestControls button { height: 38px; border-radius: 10px; font: inherit; font-size: 10px; font-weight: 800; }
+.manifestControls select { max-width: 330px; border: 1px solid #d9e6df; padding: 0 34px 0 12px; background: #f9fcfa; color: #29473a; }
+.manifestControls button { border: 0; padding: 0 14px; background: #08713f; color: #fff; cursor: pointer; }
+.manifestControls button:disabled { cursor: not-allowed; opacity: .45; }
+.manifestMetrics { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin: 18px 0 14px; }
+.manifestMetrics > div { border: 1px solid #e2ece7; border-radius: 12px; padding: 11px 13px; background: linear-gradient(145deg, #fbfdfc, #f0f8f4); }
+.manifestMetrics span, .manifestMetrics strong { display: block; }
+.manifestMetrics span { color: #718178; font-size: 9px; font-weight: 800; text-transform: uppercase; }
+.manifestMetrics strong { margin-top: 3px; color: #0a5b35; font-size: 20px; }
+.trackingControl { display: grid; grid-template-columns: minmax(180px, 1.25fr) repeat(2, minmax(110px, .8fr)) 86px 96px auto; gap: 8px; align-items: center; margin: 0 0 14px; border: 1px solid #cfe8da; border-radius: 14px; padding: 11px 13px; background: linear-gradient(100deg, #f2fbf5, #fbfdfb); }
+.trackingCopy { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.trackingCopy > span { display: grid; width: 31px; height: 31px; place-items: center; flex: 0 0 auto; border-radius: 10px; background: #d8f5e3; color: #08713f; font-size: 17px; }
+.trackingCopy b, .trackingCopy small { display: block; }
+.trackingCopy b { color: #173e2c; font-size: 12px; }
+.trackingCopy small { margin-top: 2px; color: #668075; font-size: 10px; line-height: 1.35; }
+.trackingControl select, .trackingControl input, .trackingControl button { min-width: 0; height: 36px; border-radius: 9px; font: inherit; font-size: 10px; font-weight: 700; }
+.trackingControl select, .trackingControl input { border: 1px solid #d8e7df; padding: 0 10px; background: #fff; color: #264337; }
+.trackingControl button { border: 0; padding: 0 12px; background: #08713f; color: #fff; cursor: pointer; white-space: nowrap; }
+.trackingControl button:disabled { cursor: not-allowed; opacity: .55; }
+.progressInput { display: flex; align-items: center; gap: 3px; color: #476257; white-space: nowrap; font-size: 9px; font-weight: 800; }
+.progressInput input { width: 46px; padding: 0 5px; text-align: center; }
+.ticketValidator { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(260px, .95fr); gap: 12px 18px; margin: 0 0 14px; border: 1px solid #dcebe2; border-radius: 14px; padding: 12px 14px; background: linear-gradient(104deg, #f7fcf8, #eef9f3); }
+.validatorCopy { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.validatorCopy b, .validatorCopy small { display: block; }
+.validatorCopy b { color: #143f2e; font-size: 12px; }
+.validatorCopy small { margin-top: 2px; color: #6b8277; font-size: 9px; line-height: 1.35; }
+.validatorIcon { display: grid; width: 31px; height: 31px; flex: 0 0 31px; place-items: center; border-radius: 10px; background: #0c7543; color: #fff; font-size: 18px; font-weight: 900; }
+.validatorForm { display: flex; align-items: center; gap: 7px; }
+.validatorForm input { min-width: 0; width: 100%; height: 36px; border: 1px solid #cfdfd5; border-radius: 9px; padding: 0 10px; outline-color: #08713f; background: #fff; color: #204134; font: inherit; font-size: 10px; font-weight: 700; }
+.validatorForm button, .ticketCheck button { height: 36px; border: 0; border-radius: 9px; padding: 0 13px; background: #08713f; color: #fff; font: inherit; font-size: 9px; font-weight: 900; white-space: nowrap; cursor: pointer; }
+.ticketCheck { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-radius: 9px; padding: 8px 10px; font-size: 10px; font-weight: 750; }
+.ticket_valid { background: #dff8e8; color: #09653a; }
+.ticket_warning { background: #fff4d7; color: #865700; }
+.ticket_error { background: #fff0ef; color: #a13b35; }
+.ticketCheck button:disabled { cursor: wait; opacity: .55; }
+.manifestBody { align-items: stretch; gap: 14px; }
+.seatControl { flex: 0 0 240px; border: 1px solid #dfe9e4; border-radius: 14px; padding: 14px; background: #f7fbf8; }
+.seatControlTitle { justify-content: space-between; }
+.seatControlTitle span:first-child, .seatControlTitle small { display: block; }
+.seatControlTitle b { color: #173a2d; font-size: 12px; }
+.seatControlTitle small { margin-top: 2px; color: #7b8982; font-size: 9px; }
+.driverBadge { border-radius: 7px; padding: 5px 7px; background: #e3eee8; color: #446357; font-size: 8px; font-weight: 900; }
+.seatMap { display: grid; grid-template-columns: repeat(4, 32px); justify-content: center; gap: 7px 6px; max-height: 210px; margin: 15px 0; overflow-y: auto; }
+.seatMap > span { display: grid; place-items: center; width: 32px; height: 28px; border: 1px solid #cbdcd3; border-radius: 8px 8px 5px 5px; background: #fff; color: #496459; font-size: 8px; font-weight: 900; }
+.seatMap > span[data-aisle="true"] { margin-left: 11px; }
+.seatMap > .seatOccupied { border-color: #087444; background: #087444; color: #fff; }
+.seatLegend { justify-content: center; gap: 15px; color: #66776f; font-size: 8px; font-weight: 700; }
+.seatLegend span { display: flex; align-items: center; gap: 5px; }
+.seatLegend i { width: 9px; height: 9px; border: 1px solid #bfcfc7; border-radius: 3px; background: #fff; }
+.seatLegend .occupiedLegend { border-color: #087444; background: #087444; }
+.manifestList { min-width: 0; flex: 1; }
+.manifestSearch { display: flex; align-items: center; gap: 7px; height: 38px; border: 1px solid #dce7e1; border-radius: 10px; padding: 0 12px; background: #fff; color: #517065; }
+.manifestSearch input { width: 100%; border: 0; outline: 0; color: #244336; font: inherit; font-size: 10px; }
+.manifestTableWrap { margin-top: 8px; overflow-x: auto; }
+.manifestTable { width: 100%; min-width: 760px; border-collapse: collapse; }
+.manifestTable th, .manifestTable td { border-bottom: 1px solid #e7eee9; padding: 10px; text-align: left; font-size: 9px; }
+.manifestTable th { background: #ecf5f0; color: #496258; font-size: 8px; font-weight: 900; }
+.manifestTable td { color: #52665d; }
+.manifestTable td strong, .manifestTable td b { color: #16392b; }
+.bookingStatus { display: inline-block; border-radius: 99px; padding: 4px 7px; background: #d9f7e4; color: #08713f; font-size: 8px; font-weight: 900; text-transform: capitalize; }
+.paymentNote { display: block; margin-top: 2px; color: #7b8b83; font-size: 7px; font-weight: 700; }
+.boardingStatus { display: inline-block; min-width: 72px; border-radius: 99px; padding: 5px 7px; background: #edf1ef; color: #607169; font-size: 8px; font-weight: 900; text-align: center; }
+.boarding_checked_in { background: #fff1c6; color: #8a5b00; }
+.boarding_boarded { background: #d7f7e3; color: #08713f; }
+.boarding_no_show { background: #fee2e2; color: #a93434; }
+.boardingActions { display: flex; gap: 5px; }
+.boardingActions button { min-height: 28px; border: 0; border-radius: 7px; padding: 0 9px; background: #08713f; color: #fff; font-size: 8px; font-weight: 900; white-space: nowrap; cursor: pointer; }
+.boardingActions button:disabled { cursor: wait; opacity: .5; }
+.boardingActions .noShowAction { border: 1px solid #e1e8e4; background: #fff; color: #865a5a; }
+.manifestTable .manifestEmpty, .manifestBlank { padding: 42px 16px; color: #788a81; text-align: center; }
+
+.refundSection { scroll-margin-top: 74px; margin-top: 14px; border: 1px solid #e2ece7; border-radius: 17px; padding: 18px; background: #fff; box-shadow: 0 5px 16px #10442a13; }
+.refundHeader { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.refundHeader h2 { margin: 2px 0 4px; color: #102b21; font-size: 22px; }
+.refundHeader p:last-child { margin: 0; color: #6c7e75; font-size: 11px; }
+.refundHeader button { min-height: 36px; border: 1px solid #d8e6de; border-radius: 10px; padding: 0 12px; background: #f9fcfa; color: #075d36; font: inherit; font-size: 10px; font-weight: 900; cursor: pointer; }
+.refundGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(255px, 1fr)); gap: 12px; margin-top: 17px; }
+.refundCard { border: 1px solid #e2ece7; border-radius: 14px; padding: 14px; background: linear-gradient(145deg, #fff, #f6fbf8); }
+.refundCardTop, .refundActions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.refundCardTop small { color: #73867c; font-size: 9px; font-weight: 800; }
+.refundStatus { border-radius: 99px; padding: 5px 8px; font-size: 8px; font-weight: 900; text-transform: uppercase; }
+.refund_requested { background: #fff1c9; color: #8a5b00; }
+.refund_reviewing { background: #dff2ff; color: #176a9c; }
+.refund_approved { background: #d7f7e3; color: #08713f; }
+.refund_rejected { background: #fee2e2; color: #a93434; }
+.refundCard h3 { margin: 13px 0 4px; color: #16392b; font-size: 14px; }
+.refundCard > p { margin: 0; color: #61766b; font-size: 10px; }
+.refundReason { display: grid; gap: 4px; margin: 13px 0; border-left: 3px solid #f4bd26; padding-left: 9px; }
+.refundReason small { color: #7d8e85; font-size: 8px; font-weight: 900; letter-spacing: .5px; }
+.refundReason span { color: #29473a; font-size: 10px; }
+.refundCard textarea { box-sizing: border-box; width: 100%; min-height: 58px; resize: vertical; border: 1px solid #d8e6de; border-radius: 9px; padding: 9px; color: #29473a; font: inherit; font-size: 10px; outline-color: #08713f; }
+.refundActions { justify-content: flex-start; margin-top: 9px; }
+.refundActions button { min-height: 30px; border: 0; border-radius: 8px; padding: 0 10px; background: #e9f7ee; color: #075d36; font: inherit; font-size: 9px; font-weight: 900; cursor: pointer; }
+.refundActions button:nth-child(2) { background: #08713f; color: #fff; }
+.refundActions .rejectRefund { background: #fff; border: 1px solid #f1d4d4; color: #a93434; }
+.refundActions button:disabled { cursor: wait; opacity: .55; }
+.refundReviewNote { margin-top: 13px !important; border-top: 1px solid #e7eee9; padding-top: 10px; font-style: italic; }
+.refundEmpty { padding: 38px 16px 20px; color: #75877e; text-align: center; }
+.refundEmpty span { display: block; color: #08713f; font-size: 26px; }
+.refundEmpty h3 { margin: 5px 0; color: #16392b; font-size: 15px; }
+.refundEmpty p { margin: 0; font-size: 10px; }
+
+.fleetSection {
+  scroll-margin-top: 74px;
+  margin-top: 13px;
+  border: 1px solid #e4ece7;
+  border-radius: 17px;
+  padding: 18px;
+  background: #fff;
+  box-shadow: 0 5px 16px #10442a13;
+}
+
+.fleetHeader {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.fleetHeader h2 {
+  margin: 5px 0 0;
+  font-size: 20px;
+}
+
+.fleetHeader > div:first-child > p:last-child {
+  margin: 4px 0 0;
+  color: #73847b;
+  font-size: 10px;
+}
+
+.fleetSummary {
+  display: flex;
+  gap: 4px;
+  border-radius: 10px;
+  padding: 4px;
+  background: #edf4f0;
+}
+
+.fleetSummary span {
+  border-radius: 7px;
+  padding: 7px 10px;
+  color: #667970;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.fleetSummary b {
+  color: #145f3d;
+  font-size: 11px;
+}
+
+.fleetGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 11px;
+  margin-top: 16px;
+}
+
+.vehicleCard {
+  min-width: 0;
+  border: 1px solid #e5ece8;
+  border-radius: 14px;
+  padding: 14px;
+  background: linear-gradient(145deg, #fff, #fbfdfc);
+}
+
+.vehicleTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.vehicleIcon {
+  display: grid;
+  width: 35px;
+  height: 35px;
+  place-items: center;
+  border-radius: 10px;
+  background: #e1f6e7;
+  color: #087346;
+  font-size: 18px;
+}
+
+.vehicleReadiness {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 20px;
+  padding: 5px 8px;
+  font-size: 8px;
+  font-weight: 900;
+}
+
+.vehicleReadiness i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.vehicleReady {
+  background: #e5f8ea;
+  color: #137143;
+}
+
+.vehiclePaused {
+  background: #f1f3f2;
+  color: #6f7a74;
+}
+
+.vehicleCard h3 {
+  margin: 12px 0 0;
+  overflow: hidden;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vehicleCard > p {
+  min-height: 28px;
+  margin: 4px 0 0;
+  color: #78877f;
+  font-size: 9px;
+  line-height: 1.45;
+}
+
+.vehicleFacts {
+  display: grid;
+  grid-template-columns: 1.3fr .7fr;
+  gap: 9px;
+  margin-top: 12px;
+  border-radius: 10px;
+  padding: 10px;
+  background: #f4f8f5;
+}
+
+.vehicleFacts small,
+.vehicleFacts b {
+  display: block;
+}
+
+.vehicleFacts small {
+  color: #87958d;
+  font-size: 7px;
+  font-weight: 900;
+}
+
+.vehicleFacts b {
+  margin-top: 4px;
+  color: #31453b;
+  font-size: 9px;
+}
+
+.occupancyLine {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 12px;
+  color: #74837b;
+  font-size: 8px;
+}
+
+.occupancyLine b {
+  color: #17613d;
+}
+
+.occupancyTrack {
+  height: 5px;
+  overflow: hidden;
+  margin-top: 6px;
+  border-radius: 5px;
+  background: #e5ece8;
+}
+
+.occupancyTrack i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #0a7b4a, #45ba73);
+}
+
+.fleetEmpty {
+  display: grid;
+  min-height: 140px;
+  place-items: center;
+  align-content: center;
+  margin-top: 15px;
+  border: 1px dashed #cfe0d6;
+  border-radius: 13px;
+  color: #7d8b83;
+  text-align: center;
+}
+
+.fleetEmpty > span {
+  color: #0a7547;
+  font-size: 25px;
+}
+
+.fleetEmpty h3 {
+  margin: 7px 0 0;
+  color: #34483e;
+  font-size: 12px;
+}
+
+.fleetEmpty p {
+  margin: 5px 0 0;
+  font-size: 9px;
+}
+
+.reportsSection {
+  scroll-margin-top: 74px;
+  margin-top: 13px;
+  border: 1px solid #e4ece7;
+  border-radius: 17px;
+  padding: 18px;
+  background: #fff;
+  box-shadow: 0 5px 16px #10442a13;
+}
+
+.reportsHeader {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.reportsHeader h2 {
+  margin: 5px 0 0;
+  font-size: 20px;
+}
+
+.reportsHeader > div > p:last-child {
+  margin: 4px 0 0;
+  color: #73847b;
+  font-size: 10px;
+}
+
+.exportButton {
+  min-height: 35px;
+  border: 1px solid #dce7e0;
+  border-radius: 9px;
+  padding: 0 13px;
+  background: #fff;
+  color: #17613d;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.exportButton:disabled {
+  cursor: not-allowed;
+  opacity: .5;
+}
+
+.reportMetrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+  margin-top: 16px;
+}
+
+.reportMetrics article {
+  border-radius: 12px;
+  padding: 13px;
+  background: #f3f8f4;
+}
+
+.reportMetrics small,
+.reportMetrics strong,
+.reportMetrics span {
+  display: block;
+}
+
+.reportMetrics small {
+  color: #71827a;
+  font-size: 8px;
+  font-weight: 800;
+}
+
+.reportMetrics strong {
+  margin-top: 5px;
+  color: #123c2c;
+  font-size: 20px;
+}
+
+.reportMetrics span {
+  margin-top: 4px;
+  color: #8a9891;
+  font-size: 8px;
+}
+
+.routeReportList {
+  display: grid;
+  gap: 7px;
+  margin-top: 13px;
+}
+
+.routeReportRow {
+  position: relative;
+  display: grid;
+  grid-template-columns: 30px minmax(190px, 1.5fr) repeat(4, minmax(75px, .55fr));
+  align-items: center;
+  gap: 10px;
+  overflow: hidden;
+  border: 1px solid #e8eeea;
+  border-radius: 11px;
+  padding: 10px 12px 13px;
+}
+
+.routeRank {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border-radius: 8px;
+  background: #e5f5ea;
+  color: #0b6941;
+  font-size: 9px;
+  font-weight: 900;
+}
+
+.routeIdentity strong,
+.routeIdentity span,
+.routeIdentity small {
+  display: block;
+}
+
+.routeIdentity strong {
+  color: #0b6941;
+  font-size: 11px;
+}
+
+.routeIdentity span {
+  margin-top: 2px;
+  overflow: hidden;
+  color: #31463b;
+  font-size: 10px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.routeIdentity small {
+  margin-top: 2px;
+  color: #86938c;
+  font-size: 8px;
+}
+
+.reportValue small,
+.reportValue strong {
+  display: block;
+}
+
+.reportValue small {
+  color: #86938c;
+  font-size: 7px;
+  font-weight: 800;
+}
+
+.reportValue strong {
+  margin-top: 3px;
+  color: #263d32;
+  font-size: 10px;
+}
+
+.reportWarning {
+  color: #c26b18 !important;
+}
+
+.routePerformanceBar {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: #edf2ef;
+}
+
+.routePerformanceBar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #0b7447, #54bd79);
+}
+
+.reportEmpty {
+  margin-top: 15px;
+  border: 1px dashed #cfe0d6;
+  border-radius: 12px;
+  padding: 30px;
+  color: #7e8d85;
+  font-size: 10px;
+  text-align: center;
 }
 
 .createStrip {
@@ -1035,9 +1644,9 @@
 }
 
 .field input,
-.field select {
+.field select,
+.field textarea {
   width: 100%;
-  height: 39px;
   border: 1px solid #e0e7e2;
   border-radius: 8px;
   padding: 0 11px;
@@ -1046,6 +1655,10 @@
   color: var(--ink);
   font-size: 10px;
 }
+
+.field input,
+.field select { height: 39px; }
+.field textarea { min-height: 78px; padding-top: 10px; padding-bottom: 10px; resize: vertical; font: inherit; }
 
 .formActions {
   display: flex;
@@ -1141,6 +1754,10 @@
     padding: 13px;
   }
 
+  .fleetGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .createPreview > span {
     padding: 0 5px;
   }
@@ -1170,14 +1787,16 @@
   }
 
   .navigation {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    display: flex;
     gap: 4px;
     margin-top: 10px;
     border-top: 1px solid #ffffff20;
     padding-top: 7px;
+    overflow-x: auto;
   }
 
   .navItem {
+    min-width: 104px;
     min-height: 34px;
     justify-content: center;
     gap: 5px;
@@ -1210,6 +1829,16 @@
   .content {
     padding: 12px 12px 15px;
   }
+
+  .manifestSection { padding: 14px; }
+  .manifestHeader, .manifestBody { align-items: stretch; flex-direction: column; }
+  .manifestControls { align-items: stretch; flex-direction: column; }
+  .manifestControls select { width: 100%; max-width: none; }
+  .manifestMetrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .trackingControl { grid-template-columns: 1fr 1fr; }
+  .trackingCopy { grid-column: 1 / -1; }
+  .ticketValidator { grid-template-columns: 1fr; }
+  .seatControl { flex-basis: auto; }
 
   .hero {
     min-height: 120px;
@@ -1306,10 +1935,82 @@
     min-height: 35px;
   }
 
+  .operationsToolbar {
+    align-items: stretch;
+    flex-direction: column;
+    padding: 10px 13px;
+  }
+
+  .tripSearch {
+    width: 100%;
+  }
+
+  .statusFilters {
+    overflow-x: auto;
+  }
+
+  .statusFilters button {
+    flex: 1;
+    white-space: nowrap;
+  }
+
   .tableFooter {
     gap: 8px;
     padding: 9px 12px;
     font-size: 8px;
+  }
+
+  .fleetSection {
+    padding: 13px;
+  }
+
+  .fleetHeader {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .fleetSummary {
+    overflow-x: auto;
+  }
+
+  .fleetSummary span {
+    flex: 1;
+    white-space: nowrap;
+  }
+
+  .fleetGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .reportsSection {
+    padding: 13px;
+  }
+
+  .reportsHeader {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .exportButton {
+    align-self: flex-start;
+  }
+
+  .reportMetrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .routeReportRow {
+    grid-template-columns: 30px minmax(150px, 1fr) repeat(2, minmax(65px, .6fr));
+    min-width: 550px;
+  }
+
+  .routeReportRow .reportValue:nth-of-type(3),
+  .routeReportRow .reportValue:nth-of-type(4) {
+    display: none;
+  }
+
+  .routeReportList {
+    overflow-x: auto;
   }
 
   .createStrip {

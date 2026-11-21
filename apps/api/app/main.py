@@ -1,7 +1,10 @@
 from contextlib import asynccontextmanager
+import base64
+import binascii
 from datetime import datetime, timezone
 import logging
 from typing import Annotated
+from urllib.parse import parse_qs, urlparse
 
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,10 +13,19 @@ from .config import get_settings
 from .schemas import (
     BookingCreate,
     BookingResponse,
-    DemoSessionCreate,
-    DemoSessionResponse,
+    RefundRequestCreate,
+    RiderProfileUpdate,
+    RiderAvatarUpload,
+    SavedJourneyCreate,
+    SavedJourneyUpdate,
     NotificationResponse,
     OperatorTripCreate,
+    OperatorTripStatusUpdate,
+    OperatorTripTrackingUpdate,
+    OperatorBoardingUpdate,
+    OperatorTicketValidationRequest,
+    OperatorServiceAlertCreate,
+    OperatorRefundReview,
     SeatHoldCreate,
     SeatHoldResponse,
 )
@@ -40,8 +52,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.origins,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "X-Demo-User-Id", "X-Operator-Key"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Operator-Key"],
 )
 
 
@@ -50,10 +62,15 @@ def require_operator_key(x_operator_key: Annotated[str | None, Header()] = None)
         raise HTTPException(status_code=401, detail="Operator access is required.")
 
 
+def maybe_data(response: object) -> dict | None:
+    """Return an optional single-row result across supported Supabase client versions."""
+    return getattr(response, "data", None) if response is not None else None
+
+
 def ensure_stop_id(name: str, city: str) -> str:
     supabase = get_supabase()
     supabase.table("stops").upsert({"name": name, "city": city}, on_conflict="name,city").execute()
-    stop = supabase.table("stops").select("id").eq("name", name).eq("city", city).maybe_single().execute().data
+    stop = maybe_data(supabase.table("stops").select("id").eq("name", name).eq("city", city).maybe_single().execute())
     if stop is None:
         raise HTTPException(status_code=500, detail="Could not prepare the route stop.")
     return stop["id"]
@@ -148,8 +165,9 @@ def list_bookable_trips() -> list[dict]:
         get_supabase()
         .table("trips")
         .select(
-            "id,departure_at,arrival_at,fare_etb,coach_name,capacity,is_bookable,"
-            "route:routes(service_type,public_code,operator_name,"
+            "id,departure_at,arrival_at,fare_etb,coach_name,capacity,is_bookable,journey_status,"
+            "live_location_label,eta_minutes,progress_percent,tracking_updated_at,"
+            "route:routes(id,service_type,public_code,operator_name,"
             "origin:origin_stop_id(name,city),destination:destination_stop_id(name,city))"
         )
         .eq("is_bookable", True)
@@ -159,22 +177,50 @@ def list_bookable_trips() -> list[dict]:
     return response.data
 
 
-@app.get("/api/v1/operator/trips", dependencies=[Depends(require_operator_key)])
-def list_operator_trips() -> list[dict]:
-    """Protected live schedule for the operator portal."""
+@app.get("/api/v1/service-alerts")
+def list_service_alerts() -> list[dict]:
+    """Public, active service notices for riders before they travel."""
     response = (
         get_supabase()
-        .table("trips")
-        .select(
-            "id,departure_at,arrival_at,fare_etb,coach_name,capacity,is_bookable,"
-            "route:routes(service_type,public_code,operator_name,"
-            "origin:origin_stop_id(name,city),destination:destination_stop_id(name,city)),"
-            "bookings(status)"
-        )
-        .order("departure_at", desc=True)
+        .table("service_alerts")
+        .select("id,service_type,severity,title,detail,updated_at,route:routes(public_code,operator_name)")
+        .eq("is_active", True)
+        .order("updated_at", desc=True)
         .limit(50)
         .execute()
     )
+    return response.data
+
+
+@app.get("/api/v1/operator/trips", dependencies=[Depends(require_operator_key)])
+def list_operator_trips() -> list[dict]:
+    """Protected live schedule for the operator portal."""
+    supabase = get_supabase()
+    base_select = (
+            "id,departure_at,arrival_at,fare_etb,coach_name,capacity,is_bookable,"
+            "route:routes(id,service_type,public_code,operator_name,"
+            "origin:origin_stop_id(name,city),destination:destination_stop_id(name,city)),"
+        )
+    try:
+        response = (
+            supabase.table("trips")
+            .select(base_select + "bookings(id,booking_reference,seat_number,passenger_name,passenger_phone,total_amount,status,boarding_status,checked_in_at,boarded_at,created_at)")
+            .order("departure_at", desc=True)
+            .limit(50)
+            .execute()
+        )
+    except Exception:
+        logger.warning("Boarding migration is not installed; returning a compatible operator manifest.")
+        response = (
+            supabase.table("trips")
+            .select(base_select + "bookings(id,booking_reference,seat_number,passenger_name,passenger_phone,total_amount,status,created_at)")
+            .order("departure_at", desc=True)
+            .limit(50)
+            .execute()
+        )
+        for trip in response.data:
+            for booking in trip.get("bookings") or []:
+                booking["boarding_status"] = "not_checked_in"
     return response.data
 
 
@@ -249,7 +295,7 @@ def create_operator_trip(payload: OperatorTripCreate) -> dict:
         },
         on_conflict="public_code",
     ).execute()
-    route = supabase.table("routes").select("id").eq("public_code", route_code).maybe_single().execute().data
+    route = maybe_data(supabase.table("routes").select("id").eq("public_code", route_code).maybe_single().execute())
     if route is None:
         raise HTTPException(status_code=500, detail="Could not create the route.")
     return supabase.table("trips").insert(
@@ -265,70 +311,215 @@ def create_operator_trip(payload: OperatorTripCreate) -> dict:
     ).execute().data[0]
 
 
-@app.post("/api/v1/demo/session", response_model=DemoSessionResponse)
-def create_demo_session(payload: DemoSessionCreate) -> DemoSessionResponse:
-    """Temporary WhatsApp-demo login backed by a real Supabase user."""
+@app.patch(
+    "/api/v1/operator/trips/{trip_id}/status",
+    dependencies=[Depends(require_operator_key)],
+)
+def update_operator_trip_status(trip_id: str, payload: OperatorTripStatusUpdate) -> dict:
+    """Pause or reopen a departure without deleting operational history."""
     supabase = get_supabase()
+    trip = (
+        supabase.table("trips")
+        .select("id,is_bookable")
+        .eq("id", trip_id)
+        .maybe_single()
+        .execute()
+        .data
+    )
+    if trip is None:
+        raise HTTPException(status_code=404, detail="Trip not found.")
+    updated = (
+        supabase.table("trips")
+        .update({"is_bookable": payload.is_bookable})
+        .eq("id", trip_id)
+        .execute()
+        .data
+    )
+    if not updated:
+        raise HTTPException(status_code=500, detail="Could not update the departure.")
+    return updated[0]
+
+
+@app.patch(
+    "/api/v1/operator/trips/{trip_id}/tracking",
+    dependencies=[Depends(require_operator_key)],
+)
+def update_operator_trip_tracking(trip_id: str, payload: OperatorTripTrackingUpdate) -> dict:
+    """Publish current journey progress for riders with a ticket on this trip."""
+    supabase = get_supabase()
+    trip = (
+        supabase.table("trips")
+        .select("id")
+        .eq("id", trip_id)
+        .maybe_single()
+        .execute()
+        .data
+    )
+    if trip is None:
+        raise HTTPException(status_code=404, detail="Trip not found.")
+    updates = payload.model_dump()
+    updates["tracking_updated_at"] = datetime.now(timezone.utc).isoformat()
+    updated = supabase.table("trips").update(updates).eq("id", trip_id).execute().data
+    if not updated:
+        raise HTTPException(status_code=500, detail="Could not publish the journey update.")
     try:
-        existing = supabase.table("profiles").select("id,phone").eq("phone", payload.phone).maybe_single().execute().data
-        if existing:
-            return DemoSessionResponse(user_id=existing["id"], phone=payload.phone)
-        try:
-            created = supabase.auth.admin.create_user({
-                "phone": payload.phone,
-                "phone_confirm": True,
-                "user_metadata": {"full_name": "AddisGo Demo Rider"},
-            })
-            user_id = created.user.id
-        except Exception:
-            # A rider can already exist in auth.users when the profile trigger has not run.
-            listed_users = supabase.auth.admin.list_users()
-            users = getattr(listed_users, "users", listed_users)
-            normalized_phone = payload.phone.lstrip("+")
-            matching_user = next(
-                (user for user in users if (user.phone or "").lstrip("+") == normalized_phone),
-                None,
-            )
-            if matching_user is None:
-                raise
-            user_id = matching_user.id
-        supabase.table("profiles").upsert({
-            "id": user_id,
-            "phone": payload.phone,
-            "full_name": "AddisGo Demo Rider",
-        }).execute()
-        return DemoSessionResponse(user_id=user_id, phone=payload.phone)
-    except Exception as exc:
-        raise HTTPException(
-            status_code=503,
-            detail="Supabase sign-in is unavailable. Check SUPABASE_SERVICE_ROLE_KEY in apps/api/.env.",
-        ) from exc
+        rider_ids = (
+            supabase.table("bookings")
+            .select("passenger_id")
+            .eq("trip_id", trip_id)
+            .neq("status", "cancelled")
+            .execute()
+            .data
+        )
+        recipients = list({row["passenger_id"] for row in rider_ids if row.get("passenger_id")})
+        if recipients:
+            title = "Journey update"
+            location = payload.live_location_label or "the route"
+            body = f"Your bus is {payload.journey_status.replace('_', ' ')} near {location}."
+            supabase.table("notifications").insert([
+                {"audience": "rider", "recipient_id": rider_id, "kind": "trip_update", "title": title, "body": body, "trip_id": trip_id}
+                for rider_id in recipients
+            ]).execute()
+    except Exception:
+        logger.warning("Trip %s tracking was updated but rider notifications could not be saved.", trip_id)
+    return updated[0]
 
 
-@app.get("/api/v1/demo/notifications", response_model=list[NotificationResponse])
-def list_demo_notifications(x_demo_user_id: Annotated[str, Header()]) -> list[dict]:
-    rider = get_supabase().table("profiles").select("id").eq("id", x_demo_user_id).maybe_single().execute().data
-    if not rider:
-        raise HTTPException(status_code=401, detail="Please sign in again.")
-    return rider_notifications(x_demo_user_id)
-
-
-@app.post("/api/v1/demo/notifications/{notification_id}/read", response_model=NotificationResponse)
-def mark_demo_notification_read(notification_id: str, x_demo_user_id: Annotated[str, Header()]) -> dict:
-    rider = get_supabase().table("profiles").select("id").eq("id", x_demo_user_id).maybe_single().execute().data
-    if not rider:
-        raise HTTPException(status_code=401, detail="Please sign in again.")
-    return mark_rider_notification_read(notification_id, x_demo_user_id)
-
-
-@app.post("/api/v1/demo/bookings", response_model=BookingResponse, status_code=status.HTTP_201_CREATED)
-def create_demo_booking(payload: BookingCreate, x_demo_user_id: Annotated[str, Header()]) -> BookingResponse:
-    """Temporary booking endpoint used until the real WhatsApp OTP provider is connected."""
+@app.post(
+    "/api/v1/operator/service-alerts",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_operator_key)],
+)
+def create_operator_service_alert(payload: OperatorServiceAlertCreate) -> dict:
+    """Publish a rider-facing service notice from the operator portal."""
     supabase = get_supabase()
-    rider = supabase.table("profiles").select("id").eq("id", x_demo_user_id).maybe_single().execute().data
-    if not rider:
-        raise HTTPException(status_code=401, detail="Please sign in again.")
-    trip = supabase.table("trips").select("id,fare_etb,is_bookable").eq("id", payload.trip_id).maybe_single().execute().data
+    created = (
+        supabase
+        .table("service_alerts")
+        .insert({
+            "route_id": payload.route_id,
+            "service_type": payload.service_type,
+            "severity": payload.severity,
+            "title": payload.title.strip(),
+            "detail": payload.detail.strip(),
+        })
+        .execute()
+        .data
+    )
+    if not created:
+        raise HTTPException(status_code=500, detail="Could not publish the service update.")
+    if payload.route_id:
+        try:
+            saved = (
+                supabase.table("saved_journeys")
+                .select("rider_id")
+                .eq("alerts_enabled", True)
+                .contains("journey", {"routeId": payload.route_id})
+                .execute()
+                .data
+            )
+            recipients = list({item["rider_id"] for item in saved if item.get("rider_id")})
+            if recipients:
+                supabase.table("notifications").insert([
+                    {
+                        "audience": "rider",
+                        "recipient_id": rider_id,
+                        "kind": "trip_update",
+                        "title": payload.title.strip(),
+                        "body": payload.detail.strip(),
+                        "trip_id": None,
+                    }
+                    for rider_id in recipients
+                ]).execute()
+        except Exception:
+            logger.warning("Service alert was published but saved-route notifications could not be created.")
+    return created[0]
+
+
+@app.post(
+    "/api/v1/operator/tickets/validate",
+    dependencies=[Depends(require_operator_key)],
+)
+def validate_operator_ticket(payload: OperatorTicketValidationRequest) -> dict:
+    """Validate a QR URL or ticket reference against the selected live departure."""
+    raw_value = payload.ticket_reference.strip()
+    parsed = urlparse(raw_value)
+    reference = parse_qs(parsed.query).get("ref", [raw_value])[0].strip().upper()
+    booking = (
+        get_supabase()
+        .table("bookings")
+        .select("id,booking_reference,seat_number,passenger_name,passenger_phone,total_amount,status,boarding_status,trip_id")
+        .eq("booking_reference", reference)
+        .eq("trip_id", payload.trip_id)
+        .maybe_single()
+        .execute()
+        .data
+    )
+    if booking is None:
+        raise HTTPException(status_code=404, detail="This ticket is not in the selected departure manifest.")
+    if booking["status"] == "cancelled":
+        raise HTTPException(status_code=409, detail="This ticket has been cancelled and cannot be boarded.")
+    return booking
+
+
+@app.patch(
+    "/api/v1/operator/bookings/{booking_id}/boarding",
+    dependencies=[Depends(require_operator_key)],
+)
+def update_operator_boarding(booking_id: str, payload: OperatorBoardingUpdate) -> dict:
+    """Record crew check-in and boarding without changing payment status."""
+    supabase = get_supabase()
+    booking = (
+        supabase.table("bookings")
+        .select("id,status,boarding_status")
+        .eq("id", booking_id)
+        .maybe_single()
+        .execute()
+        .data
+    )
+    if booking is None:
+        raise HTTPException(status_code=404, detail="Booking not found.")
+    if booking["status"] == "cancelled":
+        raise HTTPException(status_code=409, detail="A cancelled ticket cannot be boarded.")
+
+    now = datetime.now(timezone.utc).isoformat()
+    updates: dict[str, str | None] = {"boarding_status": payload.boarding_status}
+    if payload.boarding_status == "not_checked_in":
+        updates.update({"checked_in_at": None, "boarded_at": None})
+    elif payload.boarding_status == "checked_in":
+        updates.update({"checked_in_at": now, "boarded_at": None})
+    elif payload.boarding_status == "boarded":
+        updates.update({"checked_in_at": now, "boarded_at": now})
+    elif payload.boarding_status == "no_show":
+        updates["boarded_at"] = None
+
+    updated = (
+        supabase.table("bookings")
+        .update(updates)
+        .eq("id", booking_id)
+        .execute()
+        .data
+    )
+    if not updated:
+        raise HTTPException(status_code=500, detail="Could not update boarding status.")
+    return updated[0]
+
+
+@app.get("/api/v1/rider/notifications", response_model=list[NotificationResponse])
+def list_rider_notifications(user_id: Annotated[str, Depends(current_user_id)]) -> list[dict]:
+    return rider_notifications(user_id)
+
+
+@app.post("/api/v1/rider/notifications/{notification_id}/read", response_model=NotificationResponse)
+def mark_rider_notification(notification_id: str, user_id: Annotated[str, Depends(current_user_id)]) -> dict:
+    return mark_rider_notification_read(notification_id, user_id)
+
+
+@app.post("/api/v1/bookings", response_model=BookingResponse, status_code=status.HTTP_201_CREATED)
+def create_booking(payload: BookingCreate, user_id: Annotated[str, Depends(current_user_id)]) -> BookingResponse:
+    """Create a Supabase-backed rider booking."""
+    supabase = get_supabase()
+    trip = maybe_data(supabase.table("trips").select("id,fare_etb,is_bookable").eq("id", payload.trip_id).maybe_single().execute())
     if trip is None or not trip["is_bookable"]:
         raise HTTPException(status_code=404, detail="This database trip is unavailable.")
     if payload.hold_token:
@@ -338,7 +529,7 @@ def create_demo_booking(payload: BookingCreate, x_demo_user_id: Annotated[str, H
             .eq("hold_token", payload.hold_token)
             .eq("trip_id", payload.trip_id)
             .eq("seat_number", payload.seat_number.upper())
-            .eq("passenger_id", x_demo_user_id)
+            .eq("passenger_id", user_id)
             .maybe_single()
             .execute()
             .data
@@ -347,7 +538,7 @@ def create_demo_booking(payload: BookingCreate, x_demo_user_id: Annotated[str, H
             raise HTTPException(status_code=409, detail="Your seat hold has expired. Please choose the seat again.")
     try:
         created = supabase.table("bookings").insert({
-            "passenger_id": x_demo_user_id,
+            "passenger_id": user_id,
             "trip_id": payload.trip_id,
             "seat_number": payload.seat_number.upper(),
             "passenger_name": payload.passenger_name,
@@ -361,7 +552,7 @@ def create_demo_booking(payload: BookingCreate, x_demo_user_id: Annotated[str, H
         supabase.table("seat_holds").delete().eq("hold_token", payload.hold_token).execute()
     create_booking_notifications(
         supabase=supabase,
-        rider_id=x_demo_user_id,
+        rider_id=user_id,
         booking_id=created["id"],
         trip_id=payload.trip_id,
         booking_reference=created["booking_reference"],
@@ -370,20 +561,17 @@ def create_demo_booking(payload: BookingCreate, x_demo_user_id: Annotated[str, H
     return BookingResponse(id=created["id"], reference=created["booking_reference"], status=created["status"], total_amount=created["total_amount"])
 
 
-@app.post("/api/v1/demo/seat-holds", response_model=SeatHoldResponse, status_code=status.HTTP_201_CREATED)
-def create_demo_seat_hold(payload: SeatHoldCreate, x_demo_user_id: Annotated[str, Header()]) -> SeatHoldResponse:
-    """Reserve a seat for five minutes while a demo rider completes payment."""
+@app.post("/api/v1/seat-holds", response_model=SeatHoldResponse, status_code=status.HTTP_201_CREATED)
+def create_seat_hold(payload: SeatHoldCreate, user_id: Annotated[str, Depends(current_user_id)]) -> SeatHoldResponse:
+    """Reserve a seat for five minutes while a rider completes payment."""
     supabase = get_supabase()
-    rider = supabase.table("profiles").select("id").eq("id", x_demo_user_id).maybe_single().execute().data
-    if not rider:
-        raise HTTPException(status_code=401, detail="Please sign in again.")
     try:
         result = supabase.rpc(
             "hold_seat",
             {
                 "p_trip_id": payload.trip_id,
                 "p_seat_number": payload.seat_number,
-                "p_passenger_id": x_demo_user_id,
+                "p_passenger_id": user_id,
             },
         ).execute().data
         hold = result[0] if isinstance(result, list) else result
@@ -401,9 +589,9 @@ def create_demo_seat_hold(payload: SeatHoldCreate, x_demo_user_id: Annotated[str
         raise HTTPException(status_code=409, detail="This seat is no longer available. Please choose another seat.") from exc
 
 
-@app.delete("/api/v1/demo/seat-holds/{hold_token}", status_code=status.HTTP_204_NO_CONTENT)
-def release_demo_seat_hold(hold_token: str, x_demo_user_id: Annotated[str, Header()]) -> None:
-    get_supabase().table("seat_holds").delete().eq("hold_token", hold_token).eq("passenger_id", x_demo_user_id).execute()
+@app.delete("/api/v1/seat-holds/{hold_token}", status_code=status.HTTP_204_NO_CONTENT)
+def release_seat_hold(hold_token: str, user_id: Annotated[str, Depends(current_user_id)]) -> None:
+    get_supabase().table("seat_holds").delete().eq("hold_token", hold_token).eq("passenger_id", user_id).execute()
 
 
 @app.get("/api/v1/bookings/me")
@@ -411,12 +599,327 @@ def my_bookings(user_id: Annotated[str, Depends(current_user_id)]) -> list[dict]
     response = (
         get_supabase()
         .table("bookings")
-        .select("id,booking_reference,trip_id,seat_number,total_amount,status,created_at")
+        .select(
+            "id,booking_reference,trip_id,seat_number,total_amount,status,boarding_status,created_at,"
+            "trips(departure_at,arrival_at,coach_name,journey_status,live_location_label,"
+            "eta_minutes,progress_percent,tracking_updated_at,routes(origin,destination))"
+        )
         .eq("passenger_id", user_id)
         .order("created_at", desc=True)
         .execute()
     )
     return response.data
+
+
+@app.get("/api/v1/bookings/{booking_id}/tracking")
+def my_booking_tracking(
+    booking_id: str,
+    user_id: Annotated[str, Depends(current_user_id)],
+) -> dict:
+    booking = (
+        get_supabase()
+        .table("bookings")
+        .select(
+            "id,booking_reference,status,boarding_status,"
+            "trip:trips(id,journey_status,live_location_label,eta_minutes,progress_percent,"
+            "tracking_updated_at,routes(origin,destination))"
+        )
+        .eq("id", booking_id)
+        .eq("passenger_id", user_id)
+        .maybe_single()
+        .execute()
+        .data
+    )
+    if booking is None:
+        raise HTTPException(status_code=404, detail="This booking was not found.")
+    return booking
+
+
+@app.patch("/api/v1/bookings/{booking_id}/cancel")
+def cancel_my_booking(
+    booking_id: str,
+    user_id: Annotated[str, Depends(current_user_id)],
+) -> dict:
+    booking = (
+        get_supabase()
+        .table("bookings")
+        .select("id,status")
+        .eq("id", booking_id)
+        .eq("passenger_id", user_id)
+        .maybe_single()
+        .execute()
+        .data
+    )
+    if booking is None:
+        raise HTTPException(status_code=404, detail="This booking was not found.")
+    if booking["status"] == "cancelled":
+        return booking
+    updated = (
+        get_supabase()
+        .table("bookings")
+        .update({"status": "cancelled"})
+        .eq("id", booking_id)
+        .eq("passenger_id", user_id)
+        .execute()
+        .data
+    )
+    if not updated:
+        raise HTTPException(status_code=500, detail="We could not cancel this booking. Try again.")
+    return updated[0]
+
+
+@app.post("/api/v1/bookings/{booking_id}/refund-request")
+def request_booking_refund(
+    booking_id: str,
+    payload: RefundRequestCreate,
+    user_id: Annotated[str, Depends(current_user_id)],
+) -> dict:
+    """Create an auditable refund-review request; payment settlement stays provider-led."""
+    supabase = get_supabase()
+    booking = (
+        supabase.table("bookings")
+        .select("id,status,total_amount,booking_reference")
+        .eq("id", booking_id)
+        .eq("passenger_id", user_id)
+        .maybe_single()
+        .execute()
+        .data
+    )
+    if booking is None:
+        raise HTTPException(status_code=404, detail="This booking was not found.")
+    if booking["status"] != "cancelled":
+        raise HTTPException(status_code=409, detail="Cancel the booking before requesting a refund review.")
+    request = (
+        supabase.table("refund_requests")
+        .upsert(
+            {
+                "booking_id": booking_id,
+                "rider_id": user_id,
+                "reason": payload.reason,
+                "status": "requested",
+            },
+            on_conflict="booking_id",
+        )
+        .execute()
+        .data
+    )
+    if not request:
+        raise HTTPException(status_code=500, detail="Your refund request could not be submitted.")
+    return request[0]
+
+
+@app.get(
+    "/api/v1/operator/refund-requests",
+    dependencies=[Depends(require_operator_key)],
+)
+def list_operator_refund_requests() -> list[dict]:
+    return (
+        get_supabase()
+        .table("refund_requests")
+        .select(
+            "id,status,reason,review_note,created_at,"
+            "booking:bookings(booking_reference,seat_number,total_amount,passenger_name,"
+            "trip:trips(departure_at,routes(public_code)))"
+        )
+        .order("created_at", desc=True)
+        .execute()
+        .data
+    )
+
+
+@app.patch(
+    "/api/v1/operator/refund-requests/{refund_request_id}",
+    dependencies=[Depends(require_operator_key)],
+)
+def review_operator_refund_request(
+    refund_request_id: str,
+    payload: OperatorRefundReview,
+) -> dict:
+    updated = (
+        get_supabase()
+        .table("refund_requests")
+        .update(
+            {
+                "status": payload.status,
+                "review_note": payload.review_note,
+                "reviewed_at": datetime.now(timezone.utc).isoformat(),
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            }
+        )
+        .eq("id", refund_request_id)
+        .execute()
+        .data
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="This refund request was not found.")
+    reviewed = updated[0]
+    status_label = payload.status.replace("_", " ")
+    try:
+        get_supabase().table("notifications").insert(
+            {
+                "audience": "rider",
+                "recipient_id": reviewed["rider_id"],
+                "kind": f"refund_{payload.status}",
+                "title": "Refund request update",
+                "body": (
+                    f"Your refund request is now {status_label}. "
+                    f"{payload.review_note or 'You can view this update in your AddisGo account.'}"
+                ),
+                "booking_id": reviewed["booking_id"],
+            }
+        ).execute()
+    except Exception:
+        logger.warning("Refund request %s was reviewed but rider notification could not be saved.", refund_request_id)
+    return reviewed
+
+
+@app.get("/api/v1/profile")
+def my_profile(user_id: Annotated[str, Depends(current_user_id)]) -> dict:
+    profile = (
+        get_supabase()
+        .table("profiles")
+        .select(
+            "full_name,phone,emergency_name,emergency_phone,emergency_relationship,"
+            "share_trip_status,preferred_language,trip_alerts,payment_alerts,service_alerts,"
+            "default_passengers,seat_preference,avatar_path"
+        )
+        .eq("id", user_id)
+        .maybe_single()
+        .execute()
+        .data
+    )
+    if profile is None:
+        raise HTTPException(status_code=404, detail="Your rider profile is not ready yet.")
+    return profile_with_avatar_url(profile)
+
+
+@app.patch("/api/v1/profile")
+def update_my_profile(
+    payload: RiderProfileUpdate,
+    user_id: Annotated[str, Depends(current_user_id)],
+) -> dict:
+    updates = payload.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(status_code=400, detail="Choose at least one profile setting to update.")
+    updated = (
+        get_supabase()
+        .table("profiles")
+        .update(updates)
+        .eq("id", user_id)
+        .execute()
+        .data
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="Your rider profile is not ready yet.")
+    return profile_with_avatar_url(updated[0])
+
+
+def profile_with_avatar_url(profile: dict) -> dict:
+    """Attach a short-lived private URL without exposing a storage bucket publicly."""
+    avatar_path = profile.get("avatar_path")
+    profile["avatar_url"] = None
+    if not avatar_path:
+        return profile
+    try:
+        signed = get_supabase().storage.from_("rider-avatars").create_signed_url(avatar_path, 3600)
+        profile["avatar_url"] = signed.get("signedURL") or signed.get("signedUrl")
+    except Exception:
+        logger.warning("Could not create private avatar URL for rider profile.")
+    return profile
+
+
+@app.post("/api/v1/profile/avatar")
+def upload_my_avatar(
+    payload: RiderAvatarUpload,
+    user_id: Annotated[str, Depends(current_user_id)],
+) -> dict:
+    try:
+        image_bytes = base64.b64decode(payload.image_base64, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="The selected image is invalid.") from exc
+    if len(image_bytes) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Choose a photo smaller than 5 MB.")
+    extension = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}[payload.content_type]
+    avatar_path = f"{user_id}/avatar.{extension}"
+    supabase = get_supabase()
+    try:
+        supabase.storage.from_("rider-avatars").upload(
+            avatar_path,
+            image_bytes,
+            file_options={"content-type": payload.content_type, "upsert": "true"},
+        )
+        updated = (
+            supabase.table("profiles")
+            .update({"avatar_path": avatar_path})
+            .eq("id", user_id)
+            .execute()
+            .data
+        )
+        if not updated:
+            raise ValueError("Profile could not be updated.")
+        return profile_with_avatar_url(updated[0])
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Profile photo upload is unavailable.") from exc
+
+
+@app.get("/api/v1/saved-journeys")
+def my_saved_journeys(user_id: Annotated[str, Depends(current_user_id)]) -> list[dict]:
+    return (
+        get_supabase()
+        .table("saved_journeys")
+        .select("id,journey_key,journey,alerts_enabled,created_at")
+        .eq("rider_id", user_id)
+        .order("created_at", desc=True)
+        .execute()
+        .data
+    )
+
+
+@app.post("/api/v1/saved-journeys", status_code=status.HTTP_201_CREATED)
+def save_journey(
+    payload: SavedJourneyCreate,
+    user_id: Annotated[str, Depends(current_user_id)],
+) -> dict:
+    saved = (
+        get_supabase()
+        .table("saved_journeys")
+        .upsert(
+            {"rider_id": user_id, "journey_key": payload.journey_key, "journey": payload.journey},
+            on_conflict="rider_id,journey_key",
+        )
+        .execute()
+        .data
+    )
+    if not saved:
+        raise HTTPException(status_code=500, detail="Could not save this journey.")
+    return saved[0]
+
+
+@app.patch("/api/v1/saved-journeys/{saved_journey_id}")
+def update_saved_journey(
+    saved_journey_id: str,
+    payload: SavedJourneyUpdate,
+    user_id: Annotated[str, Depends(current_user_id)],
+) -> dict:
+    updated = (
+        get_supabase()
+        .table("saved_journeys")
+        .update({"alerts_enabled": payload.alerts_enabled})
+        .eq("id", saved_journey_id)
+        .eq("rider_id", user_id)
+        .execute()
+        .data
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="This saved journey was not found.")
+    return updated[0]
+
+
+@app.delete("/api/v1/saved-journeys/{saved_journey_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_saved_journey(saved_journey_id: str, user_id: Annotated[str, Depends(current_user_id)]) -> None:
+    get_supabase().table("saved_journeys").delete().eq("id", saved_journey_id).eq("rider_id", user_id).execute()
 
 
 @app.get("/api/v1/notifications", response_model=list[NotificationResponse])
@@ -432,53 +935,3 @@ def mark_my_notification_read(
     return mark_rider_notification_read(notification_id, user_id)
 
 
-@app.post("/api/v1/bookings", response_model=BookingResponse, status_code=status.HTTP_201_CREATED)
-def create_booking(
-    payload: BookingCreate,
-    user_id: Annotated[str, Depends(current_user_id)],
-) -> BookingResponse:
-    supabase = get_supabase()
-    trip = (
-        supabase.table("trips")
-        .select("id,fare_etb,is_bookable")
-        .eq("id", payload.trip_id)
-        .maybe_single()
-        .execute()
-        .data
-    )
-    if trip is None or not trip["is_bookable"]:
-        raise HTTPException(status_code=404, detail="This trip is unavailable.")
-
-    try:
-        created = (
-            supabase.table("bookings")
-            .insert({
-                "passenger_id": user_id,
-                "trip_id": payload.trip_id,
-                "seat_number": payload.seat_number.upper(),
-                "passenger_name": payload.passenger_name,
-                "passenger_phone": payload.passenger_phone,
-                "total_amount": trip["fare_etb"],
-            })
-            .execute()
-            .data[0]
-        )
-    except Exception as exc:
-        # The database unique constraint remains the final protection against double seats.
-        raise HTTPException(status_code=409, detail="That seat is no longer available.") from exc
-
-    create_booking_notifications(
-        supabase=supabase,
-        rider_id=user_id,
-        booking_id=created["id"],
-        trip_id=payload.trip_id,
-        booking_reference=created["booking_reference"],
-        seat_number=created["seat_number"],
-    )
-
-    return BookingResponse(
-        id=created["id"],
-        reference=created["booking_reference"],
-        status=created["status"],
-        total_amount=created["total_amount"],
-    )

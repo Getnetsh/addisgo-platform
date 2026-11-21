@@ -1,0 +1,387 @@
+--- /dev/null
++++ b/ARDiff/Implementation/src/main/java/equiv/checking/Int32Equivalence.java
+@@ -0,0 +1,188 @@
++package equiv.checking;
++
++import com.github.javaparser.ParseProblemException;
++import com.github.javaparser.StaticJavaParser;
++import com.github.javaparser.ast.body.MethodDeclaration;
++import com.github.javaparser.ast.body.Parameter;
++import com.github.javaparser.ast.expr.*;
++import com.github.javaparser.ast.stmt.ReturnStmt;
++import com.microsoft.z3.*;
++
++import java.io.IOException;
++import java.nio.charset.StandardCharsets;
++import java.nio.file.Files;
++import java.nio.file.Paths;
++import java.util.HashMap;
++import java.util.Map;
++
++/** Exact Java int equivalence for side-effect-free single-return methods. */
++public final class Int32Equivalence {
++    private static final int WIDTH = 32;
++
++    private final Context context;
++    private final Map<String, BitVecExpr> parameters = new HashMap<>();
++
++    private Int32Equivalence(Context context, MethodDeclaration method, BitVecExpr[] inputs) {
++        this.context = context;
++        for (int i = 0; i < inputs.length; i++) {
++            Parameter parameter = method.getParameter(i);
++            if (!parameter.getType().asString().equals("int") || parameter.isVarArgs()
++                    || parameters.put(parameter.getNameAsString(), inputs[i]) != null) {
++                throw unsupported("expected distinct scalar int parameters");
++            }
++        }
++    }
++
++    private static IllegalArgumentException unsupported(String reason) {
++        return new IllegalArgumentException(reason);
++    }
++
++    private BitVecExpr value(Expression expression) {
++        if (expression.isEnclosedExpr()) return value(expression.asEnclosedExpr().getInner());
++        if (expression.isNameExpr()) {
++            BitVecExpr input = parameters.get(expression.asNameExpr().getNameAsString());
++            if (input == null) throw unsupported("unknown int variable");
++            return input;
++        }
++        if (expression.isIntegerLiteralExpr()) {
++            String literal = expression.asIntegerLiteralExpr().getValue();
++            if (!literal.matches("0|[1-9][0-9]*")) {
++                throw unsupported("expected a decimal int literal");
++            }
++            return context.mkBV(Integer.parseInt(literal), WIDTH);
++        }
++        if (expression.isFieldAccessExpr()) {
++            String constant = expression.toString();
++            if (parameters.containsKey("Integer")) throw unsupported("Integer is shadowed by a parameter");
++            if ("Integer.MAX_VALUE".equals(constant)) return context.mkBV(Integer.MAX_VALUE, WIDTH);
++            if ("Integer.MIN_VALUE".equals(constant)) return context.mkBV(Integer.MIN_VALUE, WIDTH);
++            throw unsupported("unsupported int constant");
++        }
++        if (expression.isUnaryExpr()) {
++            UnaryExpr unary = expression.asUnaryExpr();
++            if (unary.getOperator() == UnaryExpr.Operator.MINUS
++                    && unary.getExpression().isIntegerLiteralExpr()
++                    && "2147483648".equals(unary.getExpression().asIntegerLiteralExpr().getValue())) {
++                return context.mkBV(Integer.MIN_VALUE, WIDTH);
++            }
++            switch (unary.getOperator()) {
++                case PLUS: return value(unary.getExpression());
++                case MINUS: return context.mkBVNeg(value(unary.getExpression()));
++                case BITWISE_COMPLEMENT: return context.mkBVNot(value(unary.getExpression()));
++                default: throw unsupported("unsupported unary int operator");
++            }
++        }
++        if (expression.isConditionalExpr()) {
++            ConditionalExpr ternary = expression.asConditionalExpr();
++            return (BitVecExpr) context.mkITE(condition(ternary.getCondition()),
++                    value(ternary.getThenExpr()), value(ternary.getElseExpr()));
++        }
++        if (expression.isBinaryExpr()) {
++            BinaryExpr binary = expression.asBinaryExpr();
++            BitVecExpr a = value(binary.getLeft());
++            BitVecExpr b = value(binary.getRight());
++            switch (binary.getOperator()) {
++                case PLUS: return context.mkBVAdd(a, b);
++                case MINUS: return context.mkBVSub(a, b);
++                case MULTIPLY: return context.mkBVMul(a, b);
++                case BINARY_AND: return context.mkBVAND(a, b);
++                case BINARY_OR: return context.mkBVOR(a, b);
++                case XOR: return context.mkBVXOR(a, b);
++                case LEFT_SHIFT: return context.mkBVSHL(a, shiftDistance(b));
++                case SIGNED_RIGHT_SHIFT: return context.mkBVASHR(a, shiftDistance(b));
++                case UNSIGNED_RIGHT_SHIFT: return context.mkBVLSHR(a, shiftDistance(b));
++                default: throw unsupported("unsupported binary int operator " + binary.getOperator().asString());
++            }
++        }
++        throw unsupported("unsupported int expression " + expression.getClass().getSimpleName());
++    }
++
++    private BitVecExpr shiftDistance(BitVecExpr value) {
++        return context.mkBVAND(value, context.mkBV(WIDTH - 1, WIDTH));
++    }
++
++    private BoolExpr condition(Expression expression) {
++        if (expression.isEnclosedExpr()) return condition(expression.asEnclosedExpr().getInner());
++        if (expression.isBooleanLiteralExpr()) {
++            return context.mkBool(expression.asBooleanLiteralExpr().getValue());
++        }
++        if (expression.isUnaryExpr()
++                && expression.asUnaryExpr().getOperator() == UnaryExpr.Operator.LOGICAL_COMPLEMENT) {
++            return context.mkNot(condition(expression.asUnaryExpr().getExpression()));
++        }
++        if (!expression.isBinaryExpr()) throw unsupported("expected an int comparison");
++        BinaryExpr binary = expression.asBinaryExpr();
++        switch (binary.getOperator()) {
++            case AND: return context.mkAnd(condition(binary.getLeft()), condition(binary.getRight()));
++            case OR: return context.mkOr(condition(binary.getLeft()), condition(binary.getRight()));
++            default:
++                BitVecExpr a = value(binary.getLeft());
++                BitVecExpr b = value(binary.getRight());
++                switch (binary.getOperator()) {
++                    case EQUALS: return context.mkEq(a, b);
++                    case NOT_EQUALS: return context.mkNot(context.mkEq(a, b));
++                    case LESS: return context.mkBVSLT(a, b);
++                    case LESS_EQUALS: return context.mkBVSLE(a, b);
++                    case GREATER: return context.mkBVSGT(a, b);
++                    case GREATER_EQUALS: return context.mkBVSGE(a, b);
++                    default: throw unsupported("unsupported comparison operator");
++                }
++        }
++    }
++
++    private BitVecExpr output(MethodDeclaration method) {
++        if (!method.getType().asString().equals("int") || !method.getTypeParameters().isEmpty()
++                || !method.getBody().isPresent() || method.getBody().get().getStatements().size() != 1
++                || !method.getBody().get().getStatement(0).isReturnStmt()) {
++            throw unsupported("expected an int method with a single return expression");
++        }
++        ReturnStmt statement = method.getBody().get().getStatement(0).asReturnStmt();
++        return value(statement.getExpression().orElseThrow(() -> unsupported("missing return expression")));
++    }
++
++    private static MethodDeclaration readMethod(String file) throws IOException {
++        return StaticJavaParser.parseMethodDeclaration(
++                new String(Files.readAllBytes(Paths.get(file)), StandardCharsets.UTF_8));
++    }
++
++    private static int signed(Model model, BitVecExpr value) {
++        return ((BitVecNum) model.eval(value, true)).getBigInteger().intValue();
++    }
++
++    public static void main(String[] args) throws IOException {
++        if (args.length != 2) throw new IllegalArgumentException("Expected two Java method files");
++        try (Context context = new Context()) {
++            MethodDeclaration first = readMethod(args[0]);
++            MethodDeclaration second = readMethod(args[1]);
++            int arity = first.getParameters().size();
++            if (arity != second.getParameters().size()) throw unsupported("different parameter counts");
++
++            BitVecExpr[] inputs = new BitVecExpr[arity];
++            for (int i = 0; i < arity; i++) inputs[i] = context.mkBVConst("input_" + i, WIDTH);
++            BitVecExpr a = new Int32Equivalence(context, first, inputs).output(first);
++            BitVecExpr b = new Int32Equivalence(context, second, inputs).output(second);
++            Solver solver = context.mkSolver();
++            Params settings = context.mkParams();
++            settings.add("timeout", 30000);
++            solver.setParameters(settings);
++            solver.add(context.mkNot(context.mkEq(a, b)));
++            Status status = solver.check();
++            if (status == Status.UNSATISFIABLE) {
++                System.out.println("EQUIVALENT");
++            } else if (status == Status.SATISFIABLE) {
++                Model model = solver.getModel();
++                System.out.println("NOT_EQUIVALENT");
++                for (int i = 0; i < arity; i++) {
++                    System.out.println(first.getParameter(i).getNameAsString() + "=" + signed(model, inputs[i]));
++                }
++                System.out.println("RETURN=" + signed(model, a) + "," + signed(model, b));
++            } else {
++                System.out.println("UNKNOWN");
++                System.out.println(solver.getReasonUnknown());
++            }
++        } catch (ParseProblemException | IllegalArgumentException ex) {
++            System.out.println("UNKNOWN");
++            System.out.println(ex.getMessage());
++        }
++    }
++}
+--- a/README.md
++++ b/README.md
+@@ -504,6 +504,51 @@
+ python -m unittest discover -s tests -p test_ardiff_string_state.py -v
+ ```
+ 
++### Checking exact Java int arithmetic
++
++The opt-in `run_ardiff_int32` API compares side-effect-free methods whose
++body is a single `return` expression, with scalar `int` parameters and
++an `int` return type. Z3 uses 32-bit bit vectors for every input and
++intermediate value. The verifier compares outputs over the full signed
++`int` domain, with arguments aligned by position.
++
++Supported expressions include decimal int literals, `Integer.MIN_VALUE`
++and `Integer.MAX_VALUE`, addition, subtraction, multiplication, unary sign,
++bitwise operations, Java shifts, signed comparisons, and conditional
++expressions. Division, remainder, calls, floating-point operations, and
++multi-statement bodies yield `UNKNOWN`. This entry point is separate from
++the existing bounded JPF pipeline.
++
++```python
++from pipeline.ardiff_int32 import run_ardiff_int32
++
++result = run_ardiff_int32(
++    "int check(int x) { return x + 1 > x ? 1 : 0; }",
++    "int check(int x) { return 1; }",
++)
++print(result["counterexample"])
++```
++
++From the repository root, build the verifier using JDK 8 and run the
++overflow-boundary tests:
++
++```powershell
++Push-Location ARDiff/Implementation
++try {
++    & "$env:JAVA_HOME/bin/javac.exe" -encoding UTF-8 `
++        -cp 'target/artifacts/Implementation_jar/*;target/classes' -d target/classes `
++        src/main/java/equiv/checking/Int32Equivalence.java
++    if ($LASTEXITCODE -ne 0) { throw 'Int32 verifier compilation failed' }
++    & "$env:JAVA_HOME/bin/jar.exe" uf target/artifacts/Implementation_jar/Implementation.jar `
++        -C target/classes equiv/checking/Int32Equivalence.class `
++        -C target/classes 'equiv/checking/Int32Equivalence$1.class'
++    if ($LASTEXITCODE -ne 0) { throw 'ARDiff jar update failed' }
++} finally {
++    Pop-Location
++}
++python -m unittest discover -s tests -p test_ardiff_int32.py -v
++```
++
+ ## Credits
+ 
+ - **ARDiff**: S. Badihi, F. Akinotcho, Y. Li, J. Rubin. *ARDiff: Scaling
+--- /dev/null
++++ b/pipeline/ardiff_int32.py
+@@ -0,0 +1,69 @@
++"""Opt-in comparison of Java int expressions across their full 32-bit domain."""
++
++import os
++import re
++import subprocess
++import tempfile
++from pathlib import Path
++
++from config import ARDIFF_DEPS_DIR, ARDIFF_Z3_LIB_DIR, JAVA_PATH, WORKSPACE_DIR
++
++_TOOL = "ARDiff int32"
++
++
++def _unknown(reason: str, raw_output: str = "") -> dict:
++    return {"equivalent": None, "counterexample": None, "tool_used": _TOOL,
++            "error": reason, "raw_output": raw_output}
++
++
++def run_ardiff_int32(method_a: str, method_b: str) -> dict:
++    """Compare single-return Java int methods, with arguments aligned by position."""
++    workspace = Path(WORKSPACE_DIR)
++    workspace.mkdir(parents=True, exist_ok=True)
++    env = os.environ.copy()
++    env["PATH"] = ARDIFF_Z3_LIB_DIR + os.pathsep + env.get("PATH", "")
++    with tempfile.TemporaryDirectory(dir=workspace) as directory:
++        first, second = (Path(directory) / name for name in ("first.java", "second.java"))
++        first.write_text(method_a, encoding="utf-8")
++        second.write_text(method_b, encoding="utf-8")
++        try:
++            process = subprocess.run(
++                [JAVA_PATH, f"-Djava.library.path={ARDIFF_Z3_LIB_DIR}", "-cp",
++                 str(Path(ARDIFF_DEPS_DIR) / "*"), "equiv.checking.Int32Equivalence",
++                 str(first), str(second)],
++                env=env, capture_output=True, text=True, encoding="utf-8",
++                errors="replace", timeout=45,
++            )
++        except subprocess.TimeoutExpired:
++            return _unknown("Int32 comparison timed out")
++        except OSError as error:
++            return _unknown(f"Could not launch Java: {error}")
++
++    raw_output = process.stdout + process.stderr
++    lines = process.stdout.splitlines()
++    if process.returncode != 0 or not lines:
++        return _unknown("Int32 verifier failed. Check the rebuilt ARDiff JAR and Java configuration.",
++                        raw_output)
++    if lines[0] == "UNKNOWN":
++        return _unknown("\n".join(lines[1:]) or "Z3 could not decide", raw_output)
++
++    result = {"equivalent": lines[0] == "EQUIVALENT", "counterexample": None,
++              "tool_used": _TOOL, "error": None, "raw_output": raw_output}
++    if result["equivalent"]:
++        return result
++    returns = re.fullmatch(r"RETURN=(-?\d+),(-?\d+)", lines[-1])
++    if lines[0] != "NOT_EQUIVALENT" or returns is None:
++        return _unknown("Int32 verifier emitted an invalid verdict", raw_output)
++
++    arguments = [re.fullmatch(r"([^=]+)=(-?\d+)", line) for line in lines[1:-1]]
++    if any(argument is None for argument in arguments):
++        return _unknown("Int32 verifier emitted an invalid input witness", raw_output)
++    first_return, second_return = map(int, returns.groups())
++    concrete_input = ", ".join(f"{argument.group(1)} = {argument.group(2)}" for argument in arguments) or "(no parameters)"
++    result.update(
++        counterexample_input=concrete_input,
++        counterexample_first_behaviour=f"returns {first_return}",
++        counterexample_second_behaviour=f"returns {second_return}",
++        counterexample=f"Input: {concrete_input}. First returns {first_return}. Second returns {second_return}.",
++    )
++    return result
+--- /dev/null
++++ b/tests/test_ardiff_int32.py
+@@ -0,0 +1,67 @@
++"""Exact Java int boundaries and a concrete JVM replay."""
++
++import subprocess
++import tempfile
++import unittest
++from pathlib import Path
++
++from config import JAVA_PATH, JAVAC_PATH, WORKSPACE_DIR
++from pipeline.ardiff_int32 import run_ardiff_int32
++
++
++class Int32Tests(unittest.TestCase):
++    def compare(self, first, second, expected):
++        result = run_ardiff_int32(first, second)
++        self.assertIs(result["equivalent"], expected, result["raw_output"] or result["error"])
++        return result
++
++    def test_addition_overflow_witness_replays_on_java(self):
++        first = "public static int first(int x) { return x + 1 > x ? 1 : 0; }"
++        second = "public static int second(int x) { return 1; }"
++        result = self.compare(first, second, False)
++        self.assertEqual(result["counterexample_input"], "x = 2147483647")
++        self.assertEqual(result["counterexample_first_behaviour"], "returns 0")
++        self.assertEqual(result["counterexample_second_behaviour"], "returns 1")
++
++        with tempfile.TemporaryDirectory(dir=WORKSPACE_DIR) as directory:
++            path = Path(directory) / "Replay.java"
++            path.write_text(
++                "public class Replay {\n"
++                f"{first}\n{second}\n"
++                "public static void main(String[] args) {\n"
++                "    int witness = Integer.parseInt(args[0]);\n"
++                "    for (int x : new int[]{-100, -1, 0, 1, 100}) {\n"
++                "        if (first(x) != second(x)) throw new AssertionError();\n"
++                "    }\n"
++                "    if (first(witness) != 0 || second(witness) != 1) throw new AssertionError();\n"
++                "}\n}\n", encoding="utf-8",
++            )
++            subprocess.run([JAVAC_PATH, str(path)], check=True, timeout=30)
++            witness = result["counterexample_input"].split(" = ")[1]
++            subprocess.run([JAVA_PATH, "-cp", directory, "Replay", witness], check=True, timeout=15)
++
++    def test_boundary_guard_is_equivalent_across_full_domain(self):
++        self.compare("int check(int x) { return x + 1 > x ? 1 : 0; }",
++                     "int check(int y) { return y == Integer.MAX_VALUE ? 0 : 1; }", True)
++
++    def test_negation_overflow_at_minimum(self):
++        result = self.compare("int check(int x) { return -x < 0 ? 1 : 0; }",
++                              "int check(int y) { return y > 0 ? 1 : 0; }", False)
++        self.assertEqual(result["counterexample_input"], "x = -2147483648")
++
++    def test_variable_shift_distance_is_masked(self):
++        self.compare("int shift(int x, int n) { return x >>> n; }",
++                     "int shift(int value, int count) { return value >>> (count & 31); }", True)
++
++    def test_multiplication_wraps(self):
++        self.compare("int multiply(int x) { return x * 2; }",
++                     "int multiply(int x) { return x << 1; }", True)
++
++    def test_unsupported_division_is_unknown(self):
++        result = self.compare("int check(int x) { return x / 2; }",
++                              "int check(int x) { return x >> 1; }", None)
++        self.assertIn("unsupported binary int operator /", result["error"])
++
++
++if __name__ == "__main__":
++    unittest.main()

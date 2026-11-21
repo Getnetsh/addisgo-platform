@@ -1,0 +1,9 @@
+-----------------------Iteration : 0 -------------------------------------------
+-----------------------Results-------------------------------------------
+  -Initialization : 50.759299 ms
+  -Def-use and uninterpreted functions : 1410.3634 ms
+  -Symbolic execution  : 4012.944401 ms
+  -Creating Z3 expressions  : 468.2797 ms
+   -Constraint solving : 24.658 ms
+Output : EQUIVALENT
+------------------------------END----------------------------------------
