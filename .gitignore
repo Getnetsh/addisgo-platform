@@ -18,3 +18,5 @@ credentials.json
 service-account*.json
 
 *.log
+
+/apps/api/site-packages/
