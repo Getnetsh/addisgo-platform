@@ -337,7 +337,7 @@ export default function BookingExperience() {
       if (!response.ok || typeof saved.id !== "string") throw new Error(typeof saved.detail === "string" ? saved.detail : "Could not save this journey.");
       setSavedJourneyRecords((current) => ({ ...current, [trip.id]: saved.id }));
       setSavedTripIds((current) => [...new Set([...current, trip.id])]);
-      setNotice("Journey saved to your AddisGo account.");
+      setNotice("Journey saved to your SholGo account.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not save this journey.");
     }
@@ -430,14 +430,14 @@ export default function BookingExperience() {
     setIsBooking(true); setNotice("");
     try {
       const bookings = await Promise.all(selectedSeats.map(async (seat) => {
-        const response = await fetch(apiUrl + "/api/v1/bookings", {method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${accessToken}`},body:JSON.stringify({trip_id:selectedTrip.id,seat_number:seat,passenger_name:"AddisGo Rider",passenger_phone:phone,hold_token:seatHolds[seat]?.token})});
+        const response = await fetch(apiUrl + "/api/v1/bookings", {method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${accessToken}`},body:JSON.stringify({trip_id:selectedTrip.id,seat_number:seat,passenger_name:"SholGo Rider",passenger_phone:phone,hold_token:seatHolds[seat]?.token})});
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(readableError(data.detail ?? data, "Booking service is temporarily unavailable."));
         return data as { reference: string };
       }));
       const reference = bookings[0]?.reference;
       saveBookingSnapshot(selectedTrip, reference);
-      showConfirmation("Booking confirmed", `Payment confirmed and ${passengers} seat${passengers === 1 ? " is" : "s are"} reserved in AddisGo.`, reference);
+      showConfirmation("Booking confirmed", `Payment confirmed and ${passengers} seat${passengers === 1 ? " is" : "s are"} reserved in SholGo.`, reference);
       setSeatHolds({});
       return true;
     } catch (error) {
@@ -494,7 +494,7 @@ export default function BookingExperience() {
   return <main className="page-shell min-h-screen bg-[var(--paper)]">
     <header className="rider-header sticky top-0 z-40 border-b border-white/10 bg-[var(--green-dark)]/95 text-white backdrop-blur">
       <div className="content-width flex h-18 items-center justify-between gap-5 py-3">
-        <a className="flex items-center gap-2.5" href="#top" aria-label="AddisGo home"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[var(--gold)] text-lg font-black text-[var(--green-dark)]">A</span><span className="text-xl font-bold tracking-tight">AddisGo</span></a>
+        <a className="flex items-center gap-2.5" href="#top" aria-label="SholGo home"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[var(--gold)] text-lg font-black text-[var(--green-dark)]">S</span><span className="text-xl font-bold tracking-tight">SholGo</span></a>
         <nav className="hidden items-center gap-5 text-sm text-emerald-50 md:flex"><a className="transition hover:text-[var(--gold)]" href="#routes">{t.find}</a><a className="transition hover:text-[var(--gold)]" href="/bookings">{language === "EN" ? "My trips" : "ጉዞዎቼ"}</a><a className="transition hover:text-[var(--gold)]" href="/saved">{language === "EN" ? "Saved" : "የተቀመጡ"}</a><a className="transition hover:text-[var(--gold)]" href="/ticket">{language === "EN" ? "Find ticket" : "ቲኬት ፈልግ"}</a><a className="transition hover:text-[var(--gold)]" href="/support">{language === "EN" ? "Help" : "እርዳታ"}</a></nav>
         <div className="flex items-center gap-2"><a aria-label={unreadNotifications ? `Notifications, ${unreadNotifications} unread` : "Notifications"} className="relative grid h-9 w-9 place-items-center rounded-lg border border-white/20 text-sm transition hover:bg-white/10" href="/notifications">🔔{unreadNotifications > 0 && <span className="absolute -right-1 -top-1 grid min-h-4 min-w-4 place-items-center rounded-full bg-[var(--orange)] px-1 text-[9px] font-black text-white">{unreadNotifications > 9 ? "9+" : unreadNotifications}</span>}</a><button aria-label="Switch language" className="rounded-lg border border-white/20 px-2.5 py-1.5 text-xs font-bold transition hover:bg-white/10" onClick={() => setLanguage(language === "EN" ? "አማ" : "EN")} type="button">{language === "EN" ? "አማ" : "EN"}</button>{demoSignedIn ? <a className="rounded-lg bg-white px-3.5 py-2 text-sm font-bold text-[var(--green-dark)] transition hover:bg-emerald-50" href="/profile">{language === "EN" ? "You are in" : "መለያ"}</a> : <button className="rounded-lg bg-white px-3.5 py-2 text-sm font-bold text-[var(--green-dark)] transition hover:bg-emerald-50" onClick={() => { setAuthOpen(true); setAuthStatus(""); setOtp(""); setOtpRequested(false); }} type="button">{t.signIn}</button>}</div>
       </div>
@@ -659,7 +659,7 @@ export default function BookingExperience() {
             <span aria-hidden="true">◉</span> {language === "EN" ? "Live travel updates" : "የቀጥታ ጉዞ መረጃ"}
           </button>
           <button aria-selected={homeInfoTab === "guide"} className={homeInfoTab === "guide" ? "active" : ""} onClick={() => setHomeInfoTab("guide")} role="tab" type="button">
-            <span aria-hidden="true">✓</span> {language === "EN" ? "How AddisGo works" : "AddisGo እንዴት ይሰራል"}
+            <span aria-hidden="true">✓</span> {language === "EN" ? "How SholGo works" : "SholGo እንዴት ይሰራል"}
           </button>
         </div>
         {homeInfoTab === "alerts" ? (
@@ -693,7 +693,7 @@ export default function BookingExperience() {
       </div>
       <div className="content-width footer-main">
         <div className="footer-brand">
-          <a href="#top" aria-label="AddisGo home"><span>A</span><strong>AddisGo</strong></a>
+          <a href="#top" aria-label="SholGo home"><span>S</span><strong>SholGo</strong></a>
           <p>{language === "EN" ? "One trusted place for city buses and long-distance journeys across Ethiopia." : "ለከተማ አውቶቡሶች እና ለኢትዮጵያ የረጅም ርቀት ጉዞዎች አንድ የታመነ ቦታ።"}</p>
           <div className="footer-trust"><span>✓ ETB fares</span><span>✓ Digital tickets</span><span>✓ Local support</span></div>
         </div>
@@ -715,7 +715,7 @@ export default function BookingExperience() {
         ]} />
       </div>
       <div className="content-width footer-bottom">
-        <span>© 2026 AddisGo · Addis Ababa, Ethiopia</span>
+        <span>© 2026 SholGo · Addis Ababa, Ethiopia</span>
         <span>{language === "EN" ? "English · አማርኛ" : "አማርኛ · English"}</span>
       </div>
     </footer>
@@ -776,7 +776,7 @@ export default function BookingExperience() {
     {authOpen && <div className="fixed inset-0 z-50 grid place-items-center bg-emerald-950/55 p-4" role="dialog" aria-modal="true" aria-label="Phone sign in">
       <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
         <div className="flex items-start justify-between gap-4">
-          <div><p className="text-xs font-bold tracking-[.16em] text-[var(--orange)]">ADDISGO ACCOUNT</p><h2 className="mt-2 text-2xl font-bold text-[var(--ink)]">{language === "EN" ? "Sign in with your phone" : "በስልክ ቁጥርዎ ይግቡ"}</h2></div>
+          <div><p className="text-xs font-bold tracking-[.16em] text-[var(--orange)]">SHOLGO ACCOUNT</p><h2 className="mt-2 text-2xl font-bold text-[var(--ink)]">{language === "EN" ? "Sign in with your phone" : "በስልክ ቁጥርዎ ይግቡ"}</h2></div>
           <button className="text-lg text-slate-500" onClick={() => setAuthOpen(false)} type="button" aria-label="Close">×</button>
         </div>
         <p className="mt-3 text-sm leading-6 text-[var(--muted)]">{language === "EN" ? "Use your phone number to securely access bookings, tickets, and payment." : "በስልክ ቁጥርዎ በደህንነት ይግቡ።"}</p>
@@ -833,7 +833,7 @@ function JourneyDetails({ onChooseSeats, onClose, trip }: { onChooseSeats: () =>
             <article className="adaptive-card rounded-[18px] border border-emerald-950/10 bg-white p-4 shadow-sm sm:p-5">
               <div className="flex items-center justify-between"><div><p className="text-xs font-black tracking-[0.14em] text-[#df6b35]">JOURNEY TIMELINE</p><h3 className="mt-1 text-xl font-black">Stops and boarding</h3></div><span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-black text-emerald-800">Live status</span></div>
               <div className="relative mt-4 ml-2 space-y-5 rounded-2xl bg-[#f7faf7] p-3 before:absolute before:bottom-6 before:left-[19px] before:top-6 before:border-l-2 before:border-dashed before:border-emerald-300">
-                <TimelineStop active label={trip.origin} note={intercity ? "Main terminal · Gate information shown 30 min before departure" : "Board at the marked AddisGo stop"} time={trip.departure} />
+                <TimelineStop active label={trip.origin} note={intercity ? "Main terminal · Gate information shown 30 min before departure" : "Board at the marked SholGo stop"} time={trip.departure} />
                 <TimelineStop label={intercity ? "Comfort stop" : "Mid-route stops"} note={intercity ? "One scheduled rest stop" : "Vehicle stops on request along the route"} time={intercity ? "Midway" : "Local"} />
                 <TimelineStop label={trip.destination} note="Expected arrival · traffic conditions may affect this time" time={trip.arrival} />
               </div>
@@ -1041,7 +1041,7 @@ function PaymentModal({
         <div className="relative overflow-hidden bg-gradient-to-br from-[#12834e] to-[#075a39] p-6 text-white">
           <div className="absolute -right-12 -top-16 h-40 w-40 rounded-full bg-white/10" />
           <div className="relative flex items-center justify-between"><div className="text-2xl font-black">telebirr <span className="rounded-full bg-white/15 px-2 py-1 text-[10px] font-bold">CHECKOUT</span></div><button className="grid h-9 w-9 place-items-center rounded-full bg-white/10 text-xl" onClick={onClose} type="button" aria-label="Close">×</button></div>
-          <p className="relative mt-6 text-sm text-emerald-100">AddisGo ticket payment</p>
+          <p className="relative mt-6 text-sm text-emerald-100">SholGo ticket payment</p>
           <p className="relative mt-1 text-4xl font-black">ETB {formatFare(total)}</p>
           <p className="relative mt-2 text-xs text-emerald-100">{passengers} × ETB {formatFare(trip.fare)}</p>
         </div>
@@ -1052,7 +1052,7 @@ function PaymentModal({
               <div className="grid h-14 w-14 place-items-center rounded-full bg-emerald-100 text-2xl text-emerald-700">✓</div>
               <h2 className="mt-4 text-2xl font-black">Payment confirmed</h2>
               <p className="mt-2 text-sm leading-6 text-[var(--muted)]">Your ticket is ready for {selectedSeats.join(", ")}.</p>
-              <div className="mt-5 flex items-center justify-between rounded-2xl border border-[var(--line)] bg-[var(--cream)] p-4"><div><p className="text-xs font-bold text-[var(--orange)]">ADDISGO E-TICKET</p><p className="mt-1 font-bold">{trip.origin} → {trip.destination}</p><p className="text-sm text-[var(--muted)]">{trip.departure} · Seats {selectedSeats.join(", ")}</p></div><div className="grid h-16 w-16 grid-cols-5 gap-0.5 bg-white p-1">{Array.from({ length: 25 }, (_, index) => <span key={index} className={(index * 7 + selectedSeats.length) % 3 ? "bg-[var(--green-dark)]" : "bg-white"} />)}</div></div>
+              <div className="mt-5 flex items-center justify-between rounded-2xl border border-[var(--line)] bg-[var(--cream)] p-4"><div><p className="text-xs font-bold text-[var(--orange)]">SHOLGO E-TICKET</p><p className="mt-1 font-bold">{trip.origin} → {trip.destination}</p><p className="text-sm text-[var(--muted)]">{trip.departure} · Seats {selectedSeats.join(", ")}</p></div><div className="grid h-16 w-16 grid-cols-5 gap-0.5 bg-white p-1">{Array.from({ length: 25 }, (_, index) => <span key={index} className={(index * 7 + selectedSeats.length) % 3 ? "bg-[var(--green-dark)]" : "bg-white"} />)}</div></div>
               <button className="mt-5 w-full rounded-xl bg-[var(--green)] py-3.5 font-black text-white" onClick={onDone} type="button">View confirmation</button>
             </>
           ) : (

@@ -29,6 +29,17 @@ class OperatorRefundReview(BaseModel):
     review_note: str | None = Field(default=None, max_length=500)
 
 
+class SupportRequestCreate(BaseModel):
+    category: Literal["booking", "bus_delay", "lost_item", "accessibility", "other"]
+    message: str = Field(min_length=8, max_length=1200)
+    booking_id: str | None = None
+
+
+class OperatorSupportRequestUpdate(BaseModel):
+    status: Literal["open", "in_progress", "resolved", "closed"]
+    operator_note: str | None = Field(default=None, max_length=1200)
+
+
 class NotificationResponse(BaseModel):
     id: str
     audience: Literal["rider", "operator"]
@@ -103,6 +114,8 @@ class OperatorTripTrackingUpdate(BaseModel):
     live_location_label: str | None = Field(default=None, max_length=120)
     eta_minutes: int | None = Field(default=None, ge=0, le=1440)
     progress_percent: int = Field(ge=0, le=100)
+    live_latitude: float | None = Field(default=None, ge=-90, le=90)
+    live_longitude: float | None = Field(default=None, ge=-180, le=180)
 
 
 class OperatorBoardingUpdate(BaseModel):

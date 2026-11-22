@@ -983,7 +983,7 @@
 .manifestMetrics span, .manifestMetrics strong { display: block; }
 .manifestMetrics span { color: #718178; font-size: 9px; font-weight: 800; text-transform: uppercase; }
 .manifestMetrics strong { margin-top: 3px; color: #0a5b35; font-size: 20px; }
-.trackingControl { display: grid; grid-template-columns: minmax(180px, 1.25fr) repeat(2, minmax(110px, .8fr)) 86px 96px auto; gap: 8px; align-items: center; margin: 0 0 14px; border: 1px solid #cfe8da; border-radius: 14px; padding: 11px 13px; background: linear-gradient(100deg, #f2fbf5, #fbfdfb); }
+.trackingControl { display: grid; grid-template-columns: minmax(170px, 1.1fr) repeat(2, minmax(100px, .7fr)) repeat(2, minmax(88px, .58fr)) auto auto 86px auto; gap: 8px; align-items: center; margin: 0 0 14px; border: 1px solid #cfe8da; border-radius: 14px; padding: 11px 13px; background: linear-gradient(100deg, #f2fbf5, #fbfdfb); }
 .trackingCopy { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .trackingCopy > span { display: grid; width: 31px; height: 31px; place-items: center; flex: 0 0 auto; border-radius: 10px; background: #d8f5e3; color: #08713f; font-size: 17px; }
 .trackingCopy b, .trackingCopy small { display: block; }
@@ -992,6 +992,8 @@
 .trackingControl select, .trackingControl input, .trackingControl button { min-width: 0; height: 36px; border-radius: 9px; font: inherit; font-size: 10px; font-weight: 700; }
 .trackingControl select, .trackingControl input { border: 1px solid #d8e7df; padding: 0 10px; background: #fff; color: #264337; }
 .trackingControl button { border: 0; padding: 0 12px; background: #08713f; color: #fff; cursor: pointer; white-space: nowrap; }
+.trackingControl button.startLocationShare { background: #0f7e4b; }
+.trackingControl button.stopLocationShare { background: #9a3412; }
 .trackingControl button:disabled { cursor: not-allowed; opacity: .55; }
 .progressInput { display: flex; align-items: center; gap: 3px; color: #476257; white-space: nowrap; font-size: 9px; font-weight: 800; }
 .progressInput input { width: 46px; padding: 0 5px; text-align: center; }

@@ -1,10 +1,9 @@
 import { LinearGradient } from "expo-linear-gradient";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   Image,
-  ImageBackground,
   Pressable,
   ScrollView,
   Switch,
@@ -15,12 +14,14 @@ import {
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { styles } from "./styles";
+import { styles } from "../src/mobile/styles";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import * as ImagePicker from "expo-image-picker";
+import * as Location from "expo-location";
 import {
   createBooking,
   createSeatHold,
+  createSupportRequest,
   cancelBooking,
   isApiConfigured,
   loadBookingTracking,
@@ -28,19 +29,24 @@ import {
   loadNotifications,
   loadRiderProfile,
   loadSavedJourneys,
+  loadServiceAlerts,
+  loadSupportRequests,
   loadTrips,
   markNotificationRead,
   releaseSeatHold,
+  refreshPhoneSession,
   requestPhoneOtp,
   requestRefundReview,
   removeSavedJourney,
   saveJourney,
   type SavedJourney,
+  type ServiceAlert,
+  type SupportRequest,
   updateRiderProfile,
   type RiderProfile,
   uploadRiderAvatar,
   verifyPhoneOtp,
-} from "./api";
+} from "../src/mobile/api";
 
 import {
   BookingConfirmedModal,
@@ -56,6 +62,7 @@ import {
   QuickAccess,
   ReceiptCard,
   RoutePreview,
+  ScheduleLoadingSkeleton,
   SignInModal,
   SwitchButton,
   TicketModal,
@@ -63,10 +70,11 @@ import {
   TripCard,
   TripsEmptyState,
   UpcomingTripCard,
-} from "./components";
+} from "../src/mobile/components";
 import {
   cityStops,
   cityTrips,
+  accessibilitySettingsKey,
   emergencyContactKey,
   longStops,
   longTrips,
@@ -81,8 +89,8 @@ import {
   savedPlacesKey,
   seats,
   ticketsKey,
-} from "./data";
-import { gold, green } from "./theme";
+} from "../src/mobile/data";
+import { gold, green } from "../src/mobile/theme";
 import type {
   AppNotification,
   LiveTripTracking,
@@ -91,7 +99,7 @@ import type {
   Ticket,
   TimeFilter,
   Trip,
-} from "./types";
+} from "../src/mobile/types";
 
 type SavedPlace = {
   icon: string;
@@ -103,6 +111,12 @@ type NotificationSettings = {
   bookingUpdates: boolean;
   departureReminders: boolean;
   seatHoldReminders: boolean;
+};
+
+type AccessibilitySettings = {
+  assistance: boolean;
+  prioritySeating: boolean;
+  stepFreeAccess: boolean;
 };
 
 type EmergencyContact = {
@@ -117,6 +131,8 @@ type ProfilePanel =
   | "payment"
   | "personal"
   | "tickets"
+  | "savedJourneys"
+  | "accessibility"
   | null;
 
 type RecentSearch = {
@@ -124,6 +140,22 @@ type RecentSearch = {
   service: Service;
   to: string;
 };
+
+const cityStopCoordinates = [
+  { latitude: 9.0219, longitude: 38.7902, name: "Megenagna" },
+  { latitude: 9.0085, longitude: 38.7441, name: "Mexico Square" },
+  { latitude: 9.0346, longitude: 38.7525, name: "Piassa" },
+  { latitude: 8.9806, longitude: 38.7931, name: "Bole" },
+  { latitude: 9.0088, longitude: 38.7314, name: "Lideta" },
+];
+
+function nearestCityStop(latitude: number, longitude: number): string {
+  return cityStopCoordinates.reduce((nearest, stop) => {
+    const nearestDistance = (nearest.latitude - latitude) ** 2 + (nearest.longitude - longitude) ** 2;
+    const stopDistance = (stop.latitude - latitude) ** 2 + (stop.longitude - longitude) ** 2;
+    return stopDistance < nearestDistance ? stop : nearest;
+  }).name;
+}
 
 const defaultRecentSearches: RecentSearch[] = [
   { from: "Megenagna", service: "city", to: "Mexico Square" },
@@ -136,11 +168,19 @@ const defaultNotificationSettings: NotificationSettings = {
   seatHoldReminders: true,
 };
 
+const defaultAccessibilitySettings: AccessibilitySettings = {
+  assistance: false,
+  prioritySeating: false,
+  stepFreeAccess: false,
+};
+
 const defaultSavedPlaces: SavedPlace[] = [
   { icon: "home-variant-outline", label: "Home", location: "Megenagna" },
   { icon: "briefcase-outline", label: "Work", location: "Bole" },
   { icon: "heart-outline", label: "Favourite", location: "Mexico Square" },
 ];
+const demoOtp = process.env.EXPO_PUBLIC_DEMO_OTP === "true";
+const ticketChangeCutoffMinutes = 120;
 
 export default function Home() {
   const [service, setService] = useState<Service>("city");
@@ -184,6 +224,9 @@ export default function Home() {
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [draftRiderName, setDraftRiderName] = useState("");
   const [remoteTrips, setRemoteTrips] = useState<Trip[]>([]);
+  const [serviceAlerts, setServiceAlerts] = useState<ServiceAlert[]>([]);
+  const [localNow, setLocalNow] = useState(() => new Date());
+  const [lastScheduleRefresh, setLastScheduleRefresh] = useState<Date | null>(null);
   const [apiStatus, setApiStatus] = useState<
     "checking" | "connected" | "local" | "offline"
   >(isApiConfigured() ? "checking" : "local");
@@ -193,17 +236,31 @@ export default function Home() {
   const [locationField, setLocationField] = useState<"from" | "to" | null>(
     null,
   );
+  const [locating, setLocating] = useState(false);
   const [detailTicket, setDetailTicket] = useState<Ticket | null>(null);
   const [trackingTicket, setTrackingTicket] = useState<Ticket | null>(null);
   const [liveTracking, setLiveTracking] = useState<LiveTripTracking | null>(null);
   const [trackingLoading, setTrackingLoading] = useState(false);
   const [trackingError, setTrackingError] = useState<string | null>(null);
+  const [trackingLastRefreshed, setTrackingLastRefreshed] = useState<Date | null>(null);
   const [language, setLanguage] = useState<"en" | "am">("en");
   const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>(
     defaultSavedPlaces,
   );
+  const [editingSavedPlace, setEditingSavedPlace] = useState<SavedPlace | null>(
+    null,
+  );
   const [savedJourneys, setSavedJourneys] = useState<SavedJourney[]>([]);
+  const [supportRequests, setSupportRequests] = useState<SupportRequest[]>([]);
+  const [supportCategory, setSupportCategory] = useState<SupportRequest["category"]>("booking");
+  const [supportMessage, setSupportMessage] = useState("");
+  const [sendingSupport, setSendingSupport] = useState(false);
   const [timeFilter, setTimeFilter] = useState<TimeFilter>("Today");
+  const [fareFilter, setFareFilter] = useState<"Any" | "Under 100" | "Under 500">("Any");
+  const [seatFilter, setSeatFilter] = useState<"Any" | "10+ seats" | "20+ seats">("Any");
+  const [tripSort, setTripSort] = useState<"earliest" | "fare" | "seats">("earliest");
+  const [comparisonTrips, setComparisonTrips] = useState<Trip[]>([]);
+  const [accessibilitySettings, setAccessibilitySettings] = useState<AccessibilitySettings>(defaultAccessibilitySettings);
   const notifiedSeatHoldEvents = useRef(new Set<string>());
   const sampleTrips = service === "city" ? cityTrips : longTrips;
   const apiTrips = remoteTrips.filter((trip) => trip.service === service);
@@ -215,91 +272,143 @@ export default function Home() {
     if (timeFilter === "Afternoon") return hour >= 12 && hour < 17;
     return hour >= 17;
   });
-  const visibleTrips = searchComplete
+  const routeTrips = searchComplete
     ? timeFilteredTrips.filter((trip) => trip.from === from && trip.to === to)
     : timeFilteredTrips;
+  const visibleTrips = routeTrips
+    .filter((trip) => {
+      const fare = Number(trip.fare.replace(/\D/g, ""));
+      const fitsFare = fareFilter === "Any" || (fareFilter === "Under 100" ? fare < 100 : fare < 500);
+      const fitsSeats = seatFilter === "Any" || (seatFilter === "10+ seats" ? trip.seats >= 10 : trip.seats >= 20);
+      return fitsFare && fitsSeats;
+    })
+    .sort((first, second) => {
+      if (tripSort === "fare") {
+        return Number(first.fare.replace(/\D/g, "")) - Number(second.fare.replace(/\D/g, ""));
+      }
+      if (tripSort === "seats") return second.seats - first.seats;
+      return first.departure.localeCompare(second.departure);
+    });
+  const hasActiveScheduleFilters =
+    timeFilter !== "Today" ||
+    fareFilter !== "Any" ||
+    seatFilter !== "Any" ||
+    tripSort !== "earliest";
   const serviceRecentSearches = recentSearches.filter(
     (search) => search.service === service,
   );
   const nextCityTrip = service === "city" ? visibleTrips[0] : null;
-  const serviceAlert = nextCityTrip
-    ? nextCityTrip.seats <= 20
-      ? {
-          detail: `${nextCityTrip.route} is filling quickly. Choose a seat soon.`,
-          icon: "alert-circle-outline",
-          title: "High demand on this route",
-          tone: "warning" as const,
-        }
-      : {
-          detail: `${nextCityTrip.route} is running normally with ${nextCityTrip.seats} seats available.`,
-          icon: "check-circle-outline",
-          title: "Service running normally",
-          tone: "success" as const,
-        }
+  const homeUpcomingTicket = tickets.find((ticket) => ticket.status !== "cancelled");
+  const serviceAlert = nextCityTrip && nextCityTrip.seats <= 20
+    ? {
+        detail: `${nextCityTrip.route} is filling quickly. Choose a seat soon.`,
+        icon: "alert-circle-outline",
+        title: "High demand on this route",
+        tone: "warning" as const,
+      }
     : null;
+  const operatorServiceAlert = serviceAlerts.find(
+    (alert) => (alert.serviceType === null || alert.serviceType === service) && alert.severity !== "good",
+  );
+  const displayedServiceAlert = operatorServiceAlert
+    ? {
+        detail: operatorServiceAlert.detail,
+        icon: operatorServiceAlert.severity === "major"
+          ? "alert-octagon-outline"
+          : operatorServiceAlert.severity === "minor"
+            ? "alert-circle-outline"
+            : "check-circle-outline",
+        title: operatorServiceAlert.routeCode
+          ? `${operatorServiceAlert.routeCode} · ${operatorServiceAlert.title}`
+          : operatorServiceAlert.title,
+        tone: operatorServiceAlert.severity === "major"
+          ? "major" as const
+          : operatorServiceAlert.severity === "minor"
+            ? "warning" as const
+            : "success" as const,
+      }
+    : serviceAlert;
   const locations = service === "city" ? cityStops : longStops;
   const am = language === "am";
   const homeCopy = am
     ? {
         all: "ሁሉ",
+        anyFare: "ማንኛውም ዋጋ",
+        anySeats: "ማንኛውም መቀመጫ",
+        afternoon: "ከሰዓት",
         available: "የሚገኙ ጉዞዎች",
         date: "ቀን",
+        earliest: "ቀዳሚ",
+        evening: "ምሽት",
         from: "ከ",
+        lowestFare: "ዝቅተኛ ዋጋ",
+        mostSeats: "ብዙ መቀመጫ",
+        morning: "ጠዋት",
         passengers: "ተሳፋሪዎች",
         recent: "የቅርብ ፍለጋዎች",
+        reset: "መልስ",
         to: "ወደ",
+        today: "ዛሬ",
         trips: "ጉዞዎች",
       }
     : {
         all: "All",
+        anyFare: "Any fare",
+        anySeats: "Any seats",
+        afternoon: "Afternoon",
         available: "Available departures",
         date: "Date",
+        earliest: "Earliest",
+        evening: "Evening",
         from: "From",
+        lowestFare: "Lowest fare",
+        mostSeats: "Most seats",
+        morning: "Morning",
         passengers: "Passengers",
         recent: "RECENT SEARCHES",
+        reset: "Reset",
         to: "To",
+        today: "Today",
         trips: "trips",
       };
-
   useEffect(() => {
     void restoreRiderData();
     void refreshTrips();
   }, []);
 
   useEffect(() => {
+    const clock = setInterval(() => {
+      setLocalNow(new Date());
+      void refreshTrips();
+    }, 60_000);
+    return () => clearInterval(clock);
+  }, []);
+
+  const refreshTracking = useCallback(async () => {
+    if (!trackingTicket?.bookingId || !accessToken || !isApiConfigured()) return;
+    setTrackingLoading(true);
+    try {
+      const nextTracking = await loadBookingTracking(accessToken, trackingTicket.bookingId);
+      setLiveTracking(nextTracking);
+      setTrackingError(null);
+      setTrackingLastRefreshed(new Date());
+    } catch (error) {
+      setTrackingError(error instanceof Error ? error.message : "Live tracking is unavailable.");
+    } finally {
+      setTrackingLoading(false);
+    }
+  }, [accessToken, trackingTicket?.bookingId]);
+
+  useEffect(() => {
     if (!trackingTicket?.bookingId || !accessToken || !isApiConfigured()) {
       setLiveTracking(null);
+      setTrackingLastRefreshed(null);
       return;
     }
-    let active = true;
-    const refreshTracking = async () => {
-      setTrackingLoading(true);
-      try {
-        const nextTracking = await loadBookingTracking(
-          accessToken,
-          trackingTicket.bookingId!,
-        );
-        if (active) {
-          setLiveTracking(nextTracking);
-          setTrackingError(null);
-        }
-      } catch (error) {
-        if (active) {
-          setTrackingError(
-            error instanceof Error ? error.message : "Live tracking is unavailable.",
-          );
-        }
-      } finally {
-        if (active) setTrackingLoading(false);
-      }
-    };
     void refreshTracking();
     const interval = setInterval(() => void refreshTracking(), 30_000);
-    return () => {
-      active = false;
-      clearInterval(interval);
-    };
-  }, [accessToken, trackingTicket?.bookingId]);
+    return () => clearInterval(interval);
+  }, [accessToken, refreshTracking, trackingTicket?.bookingId]);
 
   useEffect(() => {
     const timers = Object.entries(seatHolds).flatMap(([seat, hold]) => {
@@ -376,12 +485,31 @@ export default function Home() {
           phone: string;
         userId?: string;
         accessToken?: string;
+        refreshToken?: string;
         };
         setPhone(rider.phone);
-        setAccessToken(rider.accessToken ?? null);
-        setSignedIn(Boolean(rider.accessToken));
-        if (rider.accessToken && isApiConfigured()) {
-          void syncAccountData(rider.accessToken);
+        if (rider.refreshToken) {
+          try {
+            const session = await refreshPhoneSession(rider.refreshToken);
+            setAccessToken(session.accessToken);
+            setSignedIn(true);
+            await AsyncStorage.setItem(riderKey, JSON.stringify({
+              phone: rider.phone,
+              userId: session.userId,
+              accessToken: session.accessToken,
+              refreshToken: session.refreshToken,
+            }));
+            if (isApiConfigured()) void syncAccountData(session.accessToken);
+          } catch {
+            await AsyncStorage.removeItem(riderKey);
+            setAccessToken(null);
+            setSignedIn(false);
+          }
+        } else if (rider.accessToken) {
+          // Sessions saved by older app versions are refreshed at the next sign-in.
+          setAccessToken(rider.accessToken);
+          setSignedIn(true);
+          if (isApiConfigured()) void syncAccountData(rider.accessToken);
         }
       }
       if (storedPlaces[1]) {
@@ -411,6 +539,13 @@ export default function Home() {
         const searches = JSON.parse(storedRecentSearches[1]) as RecentSearch[];
         if (Array.isArray(searches) && searches.length) setRecentSearches(searches);
       }
+      const storedAccessibility = await AsyncStorage.getItem(accessibilitySettingsKey);
+      if (storedAccessibility) {
+        setAccessibilitySettings({
+          ...defaultAccessibilitySettings,
+          ...(JSON.parse(storedAccessibility) as AccessibilitySettings),
+        });
+      }
     } catch {
       // The current session continues normally if device storage is unavailable.
     }
@@ -424,8 +559,14 @@ export default function Home() {
 
     setApiStatus("checking");
     try {
-      setRemoteTrips(await loadTrips());
+      const [nextTrips, nextServiceAlerts] = await Promise.all([
+        loadTrips(),
+        loadServiceAlerts().catch(() => []),
+      ]);
+      setRemoteTrips(nextTrips);
+      setServiceAlerts(nextServiceAlerts);
       setApiStatus("connected");
+      setLastScheduleRefresh(new Date());
     } catch {
       setApiStatus("offline");
       // Sample trips remain available when the development API is offline.
@@ -438,11 +579,12 @@ export default function Home() {
   }
 
   async function syncAccountData(token: string) {
-    const [bookingResult, notificationResult, profileResult, savedJourneyResult] = await Promise.allSettled([
+    const [bookingResult, notificationResult, profileResult, savedJourneyResult, supportResult] = await Promise.allSettled([
       loadBookings(token),
       loadNotifications(token),
       loadRiderProfile(token),
       loadSavedJourneys(token),
+      loadSupportRequests(token),
     ]);
     if (bookingResult.status === "fulfilled") {
       await saveTickets(bookingResult.value);
@@ -460,6 +602,7 @@ export default function Home() {
     if (savedJourneyResult.status === "fulfilled") {
       setSavedJourneys(savedJourneyResult.value);
     }
+    if (supportResult.status === "fulfilled") setSupportRequests(supportResult.value);
   }
 
   function applyRemoteProfile(profile: RiderProfile) {
@@ -520,9 +663,18 @@ export default function Home() {
       );
       applyRemoteProfile(profile);
     } catch (error) {
+      const sessionExpired = error instanceof Error && /invalid or expired|invalid token|401/i.test(error.message);
+      if (sessionExpired) {
+        setAccessToken(null);
+        setSignedIn(false);
+        void AsyncStorage.removeItem(riderKey);
+        setSignInVisible(true);
+      }
       Alert.alert(
         "Photo upload unavailable",
-        error instanceof Error ? error.message : "Please try again.",
+        sessionExpired
+          ? "Your sign-in session expired. Please sign in again, then choose your photo."
+          : error instanceof Error ? error.message : "Please try again.",
       );
     } finally {
       setUploadingAvatar(false);
@@ -571,6 +723,19 @@ export default function Home() {
   function clearNotifications() {
     setNotifications([]);
     void AsyncStorage.removeItem(notificationsKey);
+  }
+
+  function openNotificationJourney(notification: AppNotification) {
+    const matchingTicket = tickets.find((ticket) =>
+      notification.bookingId ? ticket.bookingId === notification.bookingId : ticket.id === notification.tripId,
+    );
+    setNotificationsVisible(false);
+    if (matchingTicket) {
+      setTab("My Trips");
+      setTrackingTicket(matchingTicket);
+      return;
+    }
+    setTab("My Trips");
   }
 
   function formatHoldTime(expiresAt: string) {
@@ -622,6 +787,44 @@ export default function Home() {
     setTab("Home");
   }
 
+  function resetScheduleFilters() {
+    setTimeFilter("Today");
+    setFareFilter("Any");
+    setSeatFilter("Any");
+    setTripSort("earliest");
+  }
+
+  async function updateSavedPlaceLocation(location: string) {
+    if (!editingSavedPlace) return;
+    const nextPlaces = savedPlaces.map((place) =>
+      place.label === editingSavedPlace.label ? { ...place, location } : place,
+    );
+    setSavedPlaces(nextPlaces);
+    setEditingSavedPlace(null);
+    await AsyncStorage.setItem(savedPlacesKey, JSON.stringify(nextPlaces));
+  }
+
+  async function useNearbyStop() {
+    setLocating(true);
+    try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert("Location not shared", "Choose a starting stop manually, or allow location to find a nearby city-bus stop.");
+        return;
+      }
+      const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      const stop = nearestCityStop(position.coords.latitude, position.coords.longitude);
+      setService("city");
+      setFrom(stop);
+      setSearchComplete(false);
+      setLocationField(null);
+    } catch {
+      Alert.alert("Location unavailable", "We could not find your location. Choose a starting stop manually instead.");
+    } finally {
+      setLocating(false);
+    }
+  }
+
   function isJourneySaved(trip: Trip) {
     return savedJourneys.some(
       (journey) => journey.journey_key === `route:${trip.routeId ?? trip.id}`,
@@ -649,16 +852,57 @@ export default function Home() {
           from: trip.from ?? "Origin",
           to: trip.to ?? "Destination",
           service: trip.service ?? "city",
-          fare: trip.fare,
-          departure: trip.departure,
-          duration: trip.duration,
-          seats: trip.seats,
         });
         setSavedJourneys((current) => [saved, ...current]);
         addNotification({ title: "Journey saved", message: `${trip.route} is saved. You will receive route service updates.`, tone: "success" });
       }
     } catch (error) {
       Alert.alert("Saved journeys unavailable", error instanceof Error ? error.message : "Please try again.");
+    }
+  }
+
+  function bookSavedJourney(journey: SavedJourney) {
+    const savedRouteId = typeof journey.journey.routeId === "string" ? journey.journey.routeId : undefined;
+    const savedTripId = typeof journey.journey.id === "string" ? journey.journey.id : undefined;
+    const matchingTrip = trips.find(
+      (trip) => trip.routeId === savedRouteId || trip.id === savedTripId,
+    );
+
+    if (matchingTrip) {
+      setService(matchingTrip.service ?? "city");
+      chooseTrip(matchingTrip);
+      return;
+    }
+
+    const savedFrom = typeof journey.journey.from === "string" ? journey.journey.from : "";
+    const savedTo = typeof journey.journey.to === "string" ? journey.journey.to : "";
+    const savedService = journey.journey.service === "long" ? "long" : "city";
+    if (savedFrom) setFrom(savedFrom);
+    if (savedTo) setTo(savedTo);
+    setService(savedService);
+    setSearchComplete(false);
+    setTab("Home");
+    Alert.alert(
+      "Journey updated",
+      "We have loaded your saved route. Choose a current departure to continue.",
+    );
+  }
+
+  async function deleteSavedJourney(journey: SavedJourney) {
+    if (!accessToken) return;
+    try {
+      await removeSavedJourney(accessToken, journey.id);
+      setSavedJourneys((current) => current.filter((item) => item.id !== journey.id));
+      addNotification({
+        title: "Saved route removed",
+        message: "The route has been removed from your saved journeys.",
+        tone: "info",
+      });
+    } catch (error) {
+      Alert.alert(
+        "Could not remove route",
+        error instanceof Error ? error.message : "Please try again.",
+      );
     }
   }
 
@@ -680,6 +924,26 @@ export default function Home() {
     });
   }
 
+  function updateAccessibilitySetting(setting: keyof AccessibilitySettings, value: boolean) {
+    setAccessibilitySettings((current) => {
+      const next = { ...current, [setting]: value };
+      void AsyncStorage.setItem(accessibilitySettingsKey, JSON.stringify(next));
+      return next;
+    });
+  }
+
+  function toggleTripComparison(trip: Trip) {
+    setComparisonTrips((current) => {
+      const exists = current.some((item) => item.id === trip.id);
+      if (exists) return current.filter((item) => item.id !== trip.id);
+      if (current.length >= 2) {
+        Alert.alert("Compare two journeys", "Remove one selected journey before adding another.");
+        return current;
+      }
+      return [...current, trip];
+    });
+  }
+
   function changeLanguage(nextLanguage: "en" | "am") {
     setLanguage(nextLanguage);
     void AsyncStorage.setItem(languageKey, nextLanguage);
@@ -695,7 +959,7 @@ export default function Home() {
   function savePersonalDetails() {
     const name = draftRiderName.trim();
     if (!name) {
-      Alert.alert("Name needed", "Enter the name you want to show on AddisGo.");
+      Alert.alert("Name needed", "Enter the name you want to show on SholGo.");
       return;
     }
     setRiderName(name);
@@ -775,9 +1039,45 @@ export default function Home() {
     }
     const [hour, minute] = trip.departure.split(":").map(Number);
     if (!Number.isFinite(hour) || !Number.isFinite(minute)) return false;
-    const departure = new Date();
+    const departure = new Date(localNow);
     departure.setHours(hour, minute, 0, 0);
-    return departure.getTime() <= Date.now();
+    return departure.getTime() <= localNow.getTime();
+  }
+
+  function departureTimestampForTicket(trip: Trip) {
+    if (trip.departureAt && !Number.isNaN(Date.parse(trip.departureAt))) {
+      return trip.departureAt;
+    }
+    const [hour, minute] = trip.departure.split(":").map(Number);
+    const departure = new Date(localNow);
+    departure.setDate(
+      departure.getDate() + ((trip.service ?? service) === "long" ? travelDateOffset : 0),
+    );
+    departure.setHours(hour, minute, 0, 0);
+    if (departure.getTime() <= localNow.getTime()) departure.setDate(departure.getDate() + 1);
+    return departure.toISOString();
+  }
+
+  function ticketChangeWindow(ticket: Ticket) {
+    if (!ticket.departureAt) {
+      return { allowed: true, detail: "Changes are available before boarding closes." };
+    }
+    const minutesUntilDeparture = Math.floor(
+      (Date.parse(ticket.departureAt) - localNow.getTime()) / 60_000,
+    );
+    if (minutesUntilDeparture <= 0) {
+      return { allowed: false, detail: "This journey has already departed." };
+    }
+    if (minutesUntilDeparture < ticketChangeCutoffMinutes) {
+      return {
+        allowed: false,
+        detail: "Changes and cancellations close 2 hours before departure.",
+      };
+    }
+    return {
+      allowed: true,
+      detail: `Changes close ${ticketChangeCutoffMinutes / 60} hours before departure.`,
+    };
   }
 
   function bookingTotalFare(trip: Trip) {
@@ -802,6 +1102,11 @@ export default function Home() {
   }
 
   function changeUpcomingTrip(ticket: Ticket) {
+    const changeWindow = ticketChangeWindow(ticket);
+    if (!changeWindow.allowed) {
+      Alert.alert("Trip changes unavailable", changeWindow.detail);
+      return;
+    }
     const { reference, seat, paidAt, ...trip } = ticket;
     setService(trip.service ?? "city");
     setPassengers(Math.max(1, seat.split(",").length));
@@ -811,6 +1116,11 @@ export default function Home() {
   }
 
   function cancelUpcomingTrip(ticket: Ticket) {
+    const changeWindow = ticketChangeWindow(ticket);
+    if (!changeWindow.allowed) {
+      Alert.alert("Cancellation unavailable", changeWindow.detail);
+      return;
+    }
     Alert.alert(
       "Cancel this trip?",
       `Your seat${ticket.seat.includes(",") ? "s" : ""} ${ticket.seat} on ${ticket.route} will be released.`,
@@ -959,22 +1269,33 @@ export default function Home() {
       if (!otpRequested) {
         await requestPhoneOtp(phone);
         setOtpRequested(true);
-        Alert.alert("Code sent", "Enter the verification code sent to your phone.");
+        Alert.alert(
+          "Verification code ready",
+          demoOtp
+            ? "For this local preview, enter 1234. No SMS is sent."
+            : "Enter the verification code sent to your phone.",
+        );
         return;
       }
-      if (!/^\d{4,6}$/.test(otp)) {
-        Alert.alert("Enter your code", "Enter the 4 to 6 digit verification code.");
+      if (!(demoOtp ? /^\d{4}$/.test(otp) : /^\d{4,6}$/.test(otp))) {
+        Alert.alert("Enter your code", demoOtp ? "Enter the 4 digit preview code." : "Enter the 4 to 6 digit verification code.");
         return;
       }
       const session = await verifyPhoneOtp(phone, otp);
       setAccessToken(session.accessToken);
-      await AsyncStorage.setItem(riderKey, JSON.stringify({ phone, userId: session.userId, accessToken: session.accessToken }));
-      await syncAccountData(session.accessToken);
+      await AsyncStorage.setItem(riderKey, JSON.stringify({
+        phone,
+        userId: session.userId,
+        accessToken: session.accessToken,
+        refreshToken: session.refreshToken,
+      }));
       setSignedIn(true);
       setOtp("");
       setOtpRequested(false);
       setSignInVisible(false);
       setTab("Bookings");
+      // Login must not wait for optional account data while a local API starts.
+      void syncAccountData(session.accessToken);
     } catch (error) {
       Alert.alert("Sign-in unavailable", error instanceof Error ? error.message : "Please try again.");
     }
@@ -1047,6 +1368,7 @@ export default function Home() {
     }
     const ticket: Ticket = {
       ...selectedTrip,
+      departureAt: departureTimestampForTicket(selectedTrip),
       seat: selectedSeats.join(", "),
       reference,
       paidAt: new Date().toLocaleDateString(),
@@ -1070,16 +1392,20 @@ export default function Home() {
   function renderHome() {
     return (
       <>
-        <ImageBackground
-          source={require("../assets/addis-hero.png")}
-          style={styles.hero}
-          imageStyle={styles.heroImage}
-        >
+        <View style={styles.hero}>
+          <Image
+            source={require("../assets/ethiopia-heritage-hero.png")}
+            style={styles.heroBackgroundImage}
+          />
+          <Image
+            source={require("../assets/sholgo-bus-hero.png")}
+            style={styles.heroBusImage}
+          />
           <LinearGradient
             colors={[
-              "rgba(0,76,56,0.94)",
-              "rgba(0,93,68,0.60)",
-              "rgba(0,55,39,0.08)",
+              "rgba(0,76,56,0.82)",
+              "rgba(0,93,68,0.42)",
+              "rgba(0,55,39,0.03)",
             ]}
             style={styles.heroOverlay}
           >
@@ -1088,7 +1414,7 @@ export default function Home() {
                 <View style={styles.brandRow}>
                   <MaterialCommunityIcons name="bus" color={gold} size={31} />
                   <Text style={styles.brand}>
-                    Addis<Text style={styles.brandLight}>Go</Text>
+                    Shol<Text style={styles.brandLight}>Go</Text>
                   </Text>
                 </View>
                 <Text style={styles.brandTagline}>
@@ -1102,20 +1428,32 @@ export default function Home() {
                 >
                   <Text style={styles.languageText}>{am ? "EN" : "አማ"}</Text>
                 </Pressable>
-                <Pressable
-                  accessibilityLabel="Open notifications"
-                  onPress={openNotifications}
-                  style={styles.accountButton}
-                >
-                  <MaterialCommunityIcons
-                    name="bell-outline"
-                    color={green}
-                    size={22}
-                  />
-                  {notifications.some((notification) => !notification.read) && (
-                    <View style={styles.notificationDot} />
-                  )}
-                </Pressable>
+                <View style={styles.profileNotificationWrap}>
+                  <Pressable
+                    accessibilityLabel="Open profile"
+                    onPress={() => setTab("Profile")}
+                    style={styles.homeProfileButton}
+                  >
+                    {avatarUrl ? (
+                      <Image source={{ uri: avatarUrl }} style={styles.homeProfileImage} />
+                    ) : (
+                      <MaterialCommunityIcons
+                        name={signedIn ? "account" : "account-outline"}
+                        color={green}
+                        size={20}
+                      />
+                    )}
+                  </Pressable>
+                  {notifications.some((notification) => !notification.read) ? (
+                    <Pressable
+                      accessibilityLabel="Open notifications"
+                      onPress={openNotifications}
+                      style={styles.profileNotificationBadge}
+                    >
+                      <MaterialCommunityIcons name="bell" color="#FFFFFF" size={11} />
+                    </Pressable>
+                  ) : null}
+                </View>
               </View>
             </View>
             <Text style={styles.eyebrow}>
@@ -1145,17 +1483,25 @@ export default function Home() {
                   : "Find comfortable travel to Ethiopia’s cities."}
             </Text>
           </LinearGradient>
-        </ImageBackground>
+        </View>
 
         <View style={styles.searchCard}>
+          <Text style={styles.searchPriorityLabel}>
+            {am ? "ጉዞዎን ያቅዱ" : "Plan your journey"}
+          </Text>
+          <Text style={styles.searchPriorityTitle}>
+            {am ? "ወዴት መሄድ ይፈልጋሉ?" : "Where would you like to go?"}
+          </Text>
           <View style={styles.serviceSwitch}>
             <SwitchButton
               active={service === "city"}
+              icon="bus"
               label={am ? "የከተማ አውቶቡስ" : "City bus"}
               onPress={() => changeService("city")}
             />
             <SwitchButton
               active={service === "long"}
+              icon="road-variant"
               label={am ? "ረጅም ርቀት" : "Long distance"}
               onPress={() => changeService("long")}
             />
@@ -1165,7 +1511,9 @@ export default function Home() {
               onPress={() => setLocationField("from")}
               style={styles.inlineRouteSide}
             >
-              <MaterialCommunityIcons name="map-marker" color={green} size={20} />
+              <View style={styles.routeInputIcon}>
+                <MaterialCommunityIcons name="map-marker" color={green} size={18} />
+              </View>
               <View style={styles.inlineRouteCopy}>
                 <Text style={styles.inlineRouteLabel}>{homeCopy.from}</Text>
                 <Text numberOfLines={1} style={styles.inlineRouteValue}>{from}</Text>
@@ -1176,13 +1524,15 @@ export default function Home() {
               onPress={swapLocations}
               style={styles.inlineRouteSwap}
             >
-              <MaterialCommunityIcons name="swap-horizontal" color="white" size={18} />
+              <MaterialCommunityIcons name="swap-horizontal" color={green} size={18} />
             </Pressable>
             <Pressable
               onPress={() => setLocationField("to")}
               style={styles.inlineRouteSide}
             >
-              <MaterialCommunityIcons name="flag-variant" color={green} size={20} />
+              <View style={[styles.routeInputIcon, styles.routeInputIconDestination]}>
+                <MaterialCommunityIcons name="flag-variant" color="#E76D35" size={18} />
+              </View>
               <View style={styles.inlineRouteCopy}>
                 <Text style={styles.inlineRouteLabel}>{homeCopy.to}</Text>
                 <Text numberOfLines={1} style={styles.inlineRouteValue}>{to}</Text>
@@ -1223,9 +1573,12 @@ export default function Home() {
             {searching ? (
               <ActivityIndicator color="white" />
             ) : (
-              <Text style={styles.searchButtonText}>
-                {am ? "⌕  አውቶቡሶችን ፈልግ" : "⌕  Search buses"}
-              </Text>
+              <>
+                <MaterialCommunityIcons name="magnify" color="white" size={21} />
+                <Text style={styles.searchButtonText}>
+                  {am ? "አውቶቡሶችን ፈልግ" : "Search buses"}
+                </Text>
+              </>
             )}
           </Pressable>
           {searchComplete && (
@@ -1294,12 +1647,34 @@ export default function Home() {
             </>
           )}
         </View>
+        {homeUpcomingTicket ? (
+          <View style={styles.homeUpcomingCard}>
+            <View style={styles.homeUpcomingTopline}>
+              <View style={styles.homeUpcomingBadge}>
+                <View style={styles.homeUpcomingDot} />
+                <Text style={styles.homeUpcomingBadgeText}>YOUR NEXT TRIP</Text>
+              </View>
+              <Pressable onPress={() => setTab("My Trips")}>
+                <Text style={styles.homeUpcomingTripsLink}>My Trips</Text>
+              </Pressable>
+            </View>
+            <Text numberOfLines={1} style={styles.homeUpcomingRoute}>{homeUpcomingTicket.route}</Text>
+            <View style={styles.homeUpcomingInfo}>
+              <Text style={styles.homeUpcomingDetail}>{homeUpcomingTicket.departure}</Text>
+              <View style={styles.homeUpcomingDivider} />
+              <Text style={styles.homeUpcomingDetail}>Seat {homeUpcomingTicket.seat}</Text>
+              <View style={styles.homeUpcomingDivider} />
+              <Text numberOfLines={1} style={styles.homeUpcomingDetail}>{homeUpcomingTicket.operator}</Text>
+            </View>
+            <Pressable onPress={() => setTrackingTicket(homeUpcomingTicket)} style={styles.homeUpcomingTrackButton}>
+              <MaterialCommunityIcons name="crosshairs-gps" color="white" size={17} />
+              <Text style={styles.homeUpcomingTrackText}>Track bus</Text>
+            </Pressable>
+          </View>
+        ) : null}
         <RoutePreview from={from} to={to} isLongDistance={service === "long"} />
         {nextCityTrip && (
-          <Pressable
-            onPress={() => chooseTrip(nextCityTrip)}
-            style={styles.liveArrivalCard}
-          >
+          <Pressable onPress={() => chooseTrip(nextCityTrip)} style={styles.liveArrivalCard}>
             <View style={styles.liveArrivalTop}>
               <View style={styles.liveArrivalBadge}>
                 <MaterialCommunityIcons name="bus-clock" color="#CFFFDC" size={19} />
@@ -1316,9 +1691,7 @@ export default function Home() {
               </View>
               <View style={styles.liveArrivalCopy}>
                 <Text style={styles.liveArrivalRoute}>{nextCityTrip.route}</Text>
-                <Text style={styles.liveArrivalDetail}>
-                  {nextCityTrip.from} → {nextCityTrip.to} · {nextCityTrip.seats} seats left
-                </Text>
+                <Text style={styles.liveArrivalDetail}>{nextCityTrip.from} → {nextCityTrip.to} · {nextCityTrip.seats} seats left</Text>
               </View>
               <View style={styles.liveArrivalAction}>
                 <Text style={styles.liveArrivalActionText}>Choose seat</Text>
@@ -1327,23 +1700,25 @@ export default function Home() {
             </View>
           </Pressable>
         )}
-        {serviceAlert && (
+        {displayedServiceAlert && (
           <View
             style={[
               styles.serviceAlertCard,
-              serviceAlert.tone === "warning"
+              displayedServiceAlert.tone === "major"
+                ? styles.serviceAlertMajor
+                : displayedServiceAlert.tone === "warning"
                 ? styles.serviceAlertWarning
                 : styles.serviceAlertSuccess,
             ]}
           >
             <MaterialCommunityIcons
-              name={serviceAlert.icon as never}
-              color={serviceAlert.tone === "warning" ? "#A56A00" : green}
+              name={displayedServiceAlert.icon as never}
+              color={displayedServiceAlert.tone === "major" ? "#AD352B" : displayedServiceAlert.tone === "warning" ? "#A56A00" : green}
               size={23}
             />
             <View style={styles.serviceAlertCopy}>
-              <Text style={styles.serviceAlertTitle}>{serviceAlert.title}</Text>
-              <Text style={styles.serviceAlertDetail}>{serviceAlert.detail}</Text>
+              <Text style={styles.serviceAlertTitle}>{displayedServiceAlert.title}</Text>
+              <Text style={styles.serviceAlertDetail}>{displayedServiceAlert.detail}</Text>
             </View>
           </View>
         )}
@@ -1354,7 +1729,6 @@ export default function Home() {
             onSupport={() => setTab("Support")}
           />
         )}
-
         {service === "long" && (
           <View style={styles.popularSection}>
             <Text style={styles.sectionTitle}>Popular destinations</Text>
@@ -1367,8 +1741,41 @@ export default function Home() {
         )}
 
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>{homeCopy.available}</Text>
-          <Text style={styles.viewAll}>{visibleTrips.length} {homeCopy.trips}</Text>
+          <View>
+            <Text style={styles.sectionTitle}>{homeCopy.available}</Text>
+            <Text style={styles.scheduleLocalTime}>
+              {apiStatus === "connected" && lastScheduleRefresh
+                ? `Updated ${lastScheduleRefresh.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · local time`
+                : `Local time ${localNow.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`}
+            </Text>
+          </View>
+          <View style={styles.scheduleHeaderActions}>
+            {hasActiveScheduleFilters ? (
+              <Pressable
+                accessibilityLabel="Reset schedule filters"
+                onPress={resetScheduleFilters}
+                style={styles.scheduleResetButton}
+              >
+                <MaterialCommunityIcons name="close-circle-outline" color="#59766A" size={14} />
+                <Text style={styles.scheduleResetText}>{homeCopy.reset}</Text>
+              </Pressable>
+            ) : null}
+            <Pressable
+              accessibilityLabel="Change departure sort order"
+              onPress={() =>
+                setTripSort((current) =>
+                  current === "earliest" ? "fare" : current === "fare" ? "seats" : "earliest",
+                )
+              }
+              style={styles.scheduleSortButton}
+            >
+              <MaterialCommunityIcons name="sort" color={green} size={15} />
+              <Text style={styles.scheduleSortText}>
+                {tripSort === "earliest" ? homeCopy.earliest : tripSort === "fare" ? homeCopy.lowestFare : homeCopy.mostSeats}
+              </Text>
+            </Pressable>
+            <Text style={styles.viewAll}>{visibleTrips.length} {homeCopy.trips}</Text>
+          </View>
         </View>
         <View style={styles.filterRow}>
           {(["Today", "Morning", "Afternoon", "Evening"] as TimeFilter[]).map(
@@ -1387,22 +1794,69 @@ export default function Home() {
                     timeFilter === filter && styles.filterChipTextActive,
                   ]}
                 >
-                  {filter}
+                  {filter === "Today"
+                    ? homeCopy.today
+                    : filter === "Morning"
+                      ? homeCopy.morning
+                      : filter === "Afternoon"
+                        ? homeCopy.afternoon
+                        : homeCopy.evening}
                 </Text>
               </Pressable>
             ),
           )}
         </View>
-        {visibleTrips.map((trip) => (
-          <TripCard
-            key={trip.id}
-            trip={trip}
-            onPress={() => chooseTrip(trip)}
-            saved={isJourneySaved(trip)}
-            onToggleSaved={() => void toggleSavedJourney(trip)}
-          />
-        ))}
-        {!visibleTrips.length && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.advancedFilterScroll}>
+          <View style={styles.advancedFilterRow}>
+            {(["Any", "Under 100", "Under 500"] as const).map((filter) => (
+              <Pressable key={filter} onPress={() => setFareFilter(filter)} style={[styles.advancedFilterChip, fareFilter === filter && styles.advancedFilterChipActive]}>
+                <MaterialCommunityIcons name="cash" color={fareFilter === filter ? "white" : green} size={14} />
+                <Text style={[styles.advancedFilterChipText, fareFilter === filter && styles.advancedFilterChipTextActive]}>{filter === "Any" ? homeCopy.anyFare : filter}</Text>
+              </Pressable>
+            ))}
+            {(["Any", "10+ seats", "20+ seats"] as const).map((filter) => (
+              <Pressable key={filter} onPress={() => setSeatFilter(filter)} style={[styles.advancedFilterChip, seatFilter === filter && styles.advancedFilterChipActive]}>
+                <MaterialCommunityIcons name="seat-passenger" color={seatFilter === filter ? "white" : green} size={14} />
+                <Text style={[styles.advancedFilterChipText, seatFilter === filter && styles.advancedFilterChipTextActive]}>{filter === "Any" ? homeCopy.anySeats : filter}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </ScrollView>
+        {comparisonTrips.length ? (
+          <View style={styles.tripComparisonCard}>
+            <View style={styles.tripComparisonHeader}>
+              <View>
+                <Text style={styles.tripComparisonTitle}>Compare journeys</Text>
+                <Text style={styles.tripComparisonHint}>{comparisonTrips.length === 1 ? "Choose one more departure to compare." : "Compare fare, time, and available seats."}</Text>
+              </View>
+              <Pressable onPress={() => setComparisonTrips([])}><Text style={styles.tripComparisonClear}>Clear</Text></Pressable>
+            </View>
+            {comparisonTrips.map((trip) => (
+              <View key={trip.id} style={styles.tripComparisonRow}>
+                <Text numberOfLines={1} style={styles.tripComparisonRoute}>{trip.route}</Text>
+                <Text style={styles.tripComparisonValue}>{trip.departure}</Text>
+                <Text style={styles.tripComparisonValue}>{trip.fare}</Text>
+                <Text style={styles.tripComparisonValue}>{trip.seats} seats</Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+        {apiStatus === "checking" && !remoteTrips.length ? (
+          <ScheduleLoadingSkeleton />
+        ) : (
+          visibleTrips.map((trip) => (
+            <TripCard
+              key={trip.id}
+              trip={trip}
+              onPress={() => chooseTrip(trip)}
+              saved={isJourneySaved(trip)}
+              onToggleSaved={() => void toggleSavedJourney(trip)}
+              comparing={comparisonTrips.some((item) => item.id === trip.id)}
+              onToggleCompare={() => toggleTripComparison(trip)}
+            />
+          ))
+        )}
+        {apiStatus !== "checking" && !visibleTrips.length && (
           <Text style={styles.noTrips}>
             {searchComplete
               ? "No departures match this route and time. Try another route or filter."
@@ -1424,6 +1878,10 @@ export default function Home() {
         />
       );
     const departurePassed = hasDeparturePassed(selectedTrip);
+    const hasTravelSupportPreferences =
+      accessibilitySettings.assistance ||
+      accessibilitySettings.prioritySeating ||
+      accessibilitySettings.stepFreeAccess;
     const bookingDates = Array.from({ length: 7 }, (_, offset) => {
       const date = new Date();
       date.setDate(date.getDate() + offset);
@@ -1533,6 +1991,21 @@ export default function Home() {
             )}
           </View>
         )}
+        {hasTravelSupportPreferences ? (
+          <View style={styles.accessibilityBookingNotice}>
+            <View style={styles.accessibilityBookingIcon}>
+              <MaterialCommunityIcons name="human-wheelchair" color={green} size={20} />
+            </View>
+            <View style={styles.accessibilityBookingCopy}>
+              <Text style={styles.accessibilityBookingTitle}>Travel preferences active</Text>
+              <Text style={styles.accessibilityBookingText}>
+                {accessibilitySettings.prioritySeating
+                  ? "Priority seats are highlighted near the front of the bus."
+                  : "Your saved accessibility preferences are ready for this journey."}
+              </Text>
+            </View>
+          </View>
+        ) : null}
         <View style={styles.busLayout}>
           <View style={styles.busHeader}>
             <Text style={styles.busHeaderText}>DRIVER</Text>
@@ -1542,6 +2015,22 @@ export default function Home() {
             <Legend color={green} label="Selected" />
             <Legend color="#FFFFFF" label="Available" />
             <Legend color="#D6DED9" label="Taken" />
+          </View>
+          <View style={styles.seatSelectionProgress}>
+            <View style={styles.seatSelectionProgressCopy}>
+              <Text style={styles.seatSelectionProgressTitle}>Seat selection</Text>
+              <Text style={styles.seatSelectionProgressValue}>
+                {selectedSeats.length} of {passengers} selected
+              </Text>
+            </View>
+            <View style={styles.seatSelectionProgressTrack}>
+              <View
+                style={[
+                  styles.seatSelectionProgressFill,
+                  { width: `${Math.min(100, (selectedSeats.length / passengers) * 100)}%` },
+                ]}
+              />
+            </View>
           </View>
           <View style={styles.seatGrid}>
             {seats.map((seat, index) => (
@@ -1554,6 +2043,10 @@ export default function Home() {
                   index % 4 === 2 && styles.aisleSpace,
                   occupiedSeats.has(seat) && styles.seatTaken,
                   departurePassed && styles.seatTimeUnavailable,
+                  accessibilitySettings.prioritySeating &&
+                    seat.startsWith("1") &&
+                    !occupiedSeats.has(seat) &&
+                    styles.seatPriority,
                   selectedSeats.includes(seat) && styles.seatSelected,
                 ]}
               >
@@ -1635,6 +2128,8 @@ export default function Home() {
               onTrackBus={() => setTrackingTicket(upcomingTicket)}
               onChangeTrip={() => changeUpcomingTrip(upcomingTicket)}
               onCancelTrip={() => cancelUpcomingTrip(upcomingTicket)}
+              changeAllowed={ticketChangeWindow(upcomingTicket).allowed}
+              changeWindowDetail={ticketChangeWindow(upcomingTicket).detail}
               reminderSet={tripReminders.includes(upcomingTicket.reference)}
               onSetReminder={() => toggleTripReminder(upcomingTicket)}
             />
@@ -1671,6 +2166,109 @@ export default function Home() {
     );
   }
 
+  async function submitSupportRequest() {
+    if (!accessToken || !signedIn) {
+      setSignInVisible(true);
+      return;
+    }
+    if (supportMessage.trim().length < 8) {
+      Alert.alert("More detail needed", "Please describe the issue in at least a few words.");
+      return;
+    }
+    setSendingSupport(true);
+    try {
+      const request = await createSupportRequest(accessToken, supportCategory, supportMessage.trim());
+      setSupportRequests((current) => [request, ...current]);
+      setSupportMessage("");
+      addNotification({ title: "Support request sent", message: "Our operations team will review your request.", tone: "success" });
+      Alert.alert("Request sent", "Your support request has been sent to the SholGo operations team.");
+    } catch (error) {
+      Alert.alert("Support unavailable", error instanceof Error ? error.message : "Please try again.");
+    } finally {
+      setSendingSupport(false);
+    }
+  }
+
+  function renderSupport() {
+    const labels: Record<SupportRequest["category"], string> = {
+      booking: "Booking",
+      bus_delay: "Bus delay",
+      lost_item: "Lost item",
+      accessibility: "Accessibility",
+      other: "Other",
+    };
+    return (
+      <View style={styles.screenPadding}>
+        <Text style={styles.screenTitle}>Help & support</Text>
+        <Text style={styles.screenText}>Get journey help without leaving your travel plan.</Text>
+        <LinearGradient
+          colors={["#075D46", "#11835D"]}
+          end={{ x: 1, y: 1 }}
+          start={{ x: 0, y: 0 }}
+          style={styles.supportHero}
+        >
+          <View style={styles.supportHeroIcon}>
+            <MaterialCommunityIcons name="headset" color={green} size={25} />
+          </View>
+          <View style={styles.supportHeroCopy}>
+            <Text style={styles.supportHeroTitle}>Travel support when you need it</Text>
+            <Text style={styles.supportHeroText}>Report a journey issue and follow its status here.</Text>
+          </View>
+        </LinearGradient>
+        <Text style={styles.supportQuickLabel}>QUICK HELP</Text>
+        <View style={styles.supportQuickGrid}>
+          {[
+            ["ticket-confirmation-outline", "Booking", "booking"],
+            ["bus-clock", "Bus delay", "bus_delay"],
+            ["human-wheelchair", "Accessibility", "accessibility"],
+          ].map(([icon, label, category]) => (
+            <Pressable
+              key={category}
+              onPress={() => setSupportCategory(category as SupportRequest["category"])}
+              style={[styles.supportQuickCard, supportCategory === category && styles.supportQuickCardActive]}
+            >
+              <MaterialCommunityIcons name={icon as never} color={supportCategory === category ? "white" : green} size={22} />
+              <Text style={[styles.supportQuickCardText, supportCategory === category && styles.supportQuickCardTextActive]}>{label}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <View style={styles.supportComposer}>
+          <View style={styles.supportComposerHeader}>
+            <View>
+              <Text style={styles.profilePanelTitle}>Tell us what happened</Text>
+              <Text style={styles.profilePanelHint}>Choose a topic, then describe your issue.</Text>
+            </View>
+            <MaterialCommunityIcons name="message-text-outline" color={green} size={22} />
+          </View>
+          <View style={styles.filterRow}>
+            {(Object.keys(labels) as SupportRequest["category"][]).map((category) => (
+              <Pressable key={category} onPress={() => setSupportCategory(category)} style={[styles.filterChip, supportCategory === category && styles.filterChipActive]}>
+                <Text style={[styles.filterChipText, supportCategory === category && styles.filterChipTextActive]}>{labels[category]}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <TextInput multiline onChangeText={setSupportMessage} placeholder="Tell us what happened and how we can help" style={styles.profileDetailsInput} value={supportMessage} />
+          <Pressable disabled={sendingSupport} onPress={() => void submitSupportRequest()} style={styles.profileDetailsSave}>
+            <Text style={styles.profileDetailsSaveText}>{sendingSupport ? "Sending…" : "Send request"}</Text>
+          </Pressable>
+        </View>
+        <Text style={styles.tripsSectionLabel}>YOUR REQUESTS</Text>
+        {supportRequests.length ? supportRequests.map((request) => (
+          <View key={request.id} style={styles.supportRequestCard}>
+            <View style={styles.supportRequestTopline}>
+              <Text style={styles.supportRequestCategory}>{labels[request.category]}</Text>
+              <View style={[styles.supportRequestStatus, request.status === "resolved" && styles.supportRequestStatusResolved]}>
+                <Text style={[styles.supportRequestStatusText, request.status === "resolved" && styles.supportRequestStatusTextResolved]}>{request.status.replace("_", " ")}</Text>
+              </View>
+            </View>
+            <Text style={styles.supportRequestMessage}>{request.message}</Text>
+            {request.operator_note ? <Text style={styles.supportRequestNote}>SholGo: {request.operator_note}</Text> : <Text style={styles.supportRequestNote}>We will update you here.</Text>}
+          </View>
+        )) : <Text style={styles.noTrips}>No support requests yet.</Text>}
+      </View>
+    );
+  }
+
   function renderProfile() {
     const profileItems = [
       {
@@ -1678,6 +2276,7 @@ export default function Home() {
         icon: "account-edit-outline",
         label: "Personal details",
         onPress: openPersonalDetails,
+        section: "Account",
       },
       {
         detail: tickets.length
@@ -1686,18 +2285,39 @@ export default function Home() {
         icon: "ticket-confirmation-outline",
         label: "My tickets",
         onPress: () => setProfilePanel("tickets"),
+        section: "Account",
+      },
+      {
+        detail: savedJourneys.length
+          ? `${savedJourneys.length} route${savedJourneys.length === 1 ? "" : "s"} ready to book again`
+          : "Save routes to book them faster",
+        icon: "star-outline",
+        label: "Saved routes",
+        onPress: () => setProfilePanel("savedJourneys"),
+        section: "Travel preferences",
+      },
+      {
+        detail: accessibilitySettings.assistance || accessibilitySettings.prioritySeating || accessibilitySettings.stepFreeAccess
+          ? "Travel assistance preferences saved"
+          : "Priority seating and assistance",
+        icon: "human-wheelchair",
+        label: "Accessibility",
+        onPress: () => setProfilePanel("accessibility"),
+        section: "Travel preferences",
       },
       {
         detail: language === "en" ? "English" : "አማርኛ",
         icon: "translate",
         label: "Language",
         onPress: () => setProfilePanel("language"),
+        section: "Travel preferences",
       },
       {
         detail: "Booking and departure alerts",
         icon: "bell-outline",
         label: "Notifications",
         onPress: () => setProfilePanel("notifications"),
+        section: "Travel preferences",
       },
       {
         detail: emergencyContact
@@ -1706,12 +2326,14 @@ export default function Home() {
         icon: "shield-account-outline",
         label: "Emergency contact",
         onPress: () => setProfilePanel("emergency"),
+        section: "Safety & payments",
       },
       {
         detail: "Telebirr · Merchant setup pending",
         icon: "wallet-outline",
         label: "Payment methods",
         onPress: () => setProfilePanel("payment"),
+        section: "Safety & payments",
       },
     ];
     return (
@@ -1741,7 +2363,7 @@ export default function Home() {
           </Pressable>
           <View style={styles.profileCopy}>
             <Text style={styles.profileName}>
-              {riderName || (signedIn ? "AddisGo rider" : "Guest rider")}
+              {riderName || (signedIn ? "SholGo rider" : "Guest rider")}
             </Text>
             <Text style={styles.profilePhone}>
               {signedIn ? phone : "Sign in to save your journeys"}
@@ -1755,9 +2377,48 @@ export default function Home() {
           )}
         </LinearGradient>
 
+        <View style={styles.profileTravelStats}>
+          <Pressable
+            onPress={() => setProfilePanel("tickets")}
+            style={styles.profileTravelStat}
+          >
+            <MaterialCommunityIcons name="ticket-confirmation-outline" color={green} size={20} />
+            <Text style={styles.profileTravelStatValue}>{tickets.length}</Text>
+            <Text style={styles.profileTravelStatLabel}>Tickets</Text>
+          </Pressable>
+          <View style={styles.profileTravelStatDivider} />
+          <Pressable
+            onPress={() => setProfilePanel("savedJourneys")}
+            style={styles.profileTravelStat}
+          >
+            <MaterialCommunityIcons name="star-outline" color={gold} size={20} />
+            <Text style={styles.profileTravelStatValue}>{savedJourneys.length}</Text>
+            <Text style={styles.profileTravelStatLabel}>Saved</Text>
+          </Pressable>
+          <View style={styles.profileTravelStatDivider} />
+          <Pressable onPress={() => setTab("Support")} style={styles.profileTravelStat}>
+            <MaterialCommunityIcons name="headset" color="#2B79C2" size={20} />
+            <Text style={styles.profileTravelStatValue}>{supportRequests.length}</Text>
+            <Text style={styles.profileTravelStatLabel}>Support</Text>
+          </Pressable>
+        </View>
+
+        <View style={styles.profileMenuHeading}>
+          <Text style={styles.profileMenuHeadingTitle}>Your travel account</Text>
+          <Text style={styles.profileMenuHeadingHint}>Manage every part of your journey in one place</Text>
+        </View>
+
         <View style={styles.profileMenu}>
-          {profileItems.map((item) => (
+          {profileItems.map((item, index) => (
             <View key={item.label}>
+            {(index === 0 || profileItems[index - 1].section !== item.section) && (
+              <View style={styles.profileGroupHeader}>
+                <Text style={styles.profileGroupTitle}>{item.section}</Text>
+                {item.section === "Safety & payments" ? (
+                  <MaterialCommunityIcons name="shield-check-outline" color={green} size={16} />
+                ) : null}
+              </View>
+            )}
             <Pressable
               onPress={
                 item.onPress ??
@@ -1849,6 +2510,72 @@ export default function Home() {
                     </Pressable>
                   </View>
                 )}
+              </View>
+            )}
+            {item.label === "Saved routes" && profilePanel === "savedJourneys" && (
+              <View style={styles.profileInlinePanel}>
+                {savedJourneys.length ? (
+                  savedJourneys.map((journey) => {
+                    const route = typeof journey.journey.route === "string"
+                      ? journey.journey.route
+                      : "Saved journey";
+                    const operator = typeof journey.journey.operator === "string"
+                      ? journey.journey.operator
+                      : "Live operator schedule";
+                    const service = journey.journey.service === "long" ? "Long distance" : "City bus";
+                    return (
+                      <View key={journey.id} style={styles.inlineTicket}>
+                        <View style={styles.inlineTicketIcon}>
+                          <MaterialCommunityIcons name="star" color={gold} size={21} />
+                        </View>
+                        <View style={styles.inlineTicketCopy}>
+                          <Text numberOfLines={1} style={styles.inlineTicketRoute}>{route}</Text>
+                          <Text style={styles.inlineTicketDetail}>{service} · {operator}</Text>
+                        </View>
+                        <Pressable
+                          accessibilityLabel={`Remove ${route}`}
+                          onPress={() => void deleteSavedJourney(journey)}
+                          style={styles.removeSavedJourneyButton}
+                        >
+                          <MaterialCommunityIcons name="close" color="#8B564E" size={17} />
+                        </Pressable>
+                        <Pressable onPress={() => bookSavedJourney(journey)} style={styles.inlineTicketAction}>
+                          <Text style={styles.inlineTicketActionText}>Book</Text>
+                        </Pressable>
+                      </View>
+                    );
+                  })
+                ) : (
+                  <View style={styles.inlineEmptyTicket}>
+                    <MaterialCommunityIcons name="star-outline" color={green} size={22} />
+                    <Text style={styles.inlineEmptyTicketText}>Tap the star on any departure to save it for a faster booking next time.</Text>
+                    <Pressable onPress={() => setTab("Home")} style={styles.inlineTicketAction}>
+                      <Text style={styles.inlineTicketActionText}>Browse</Text>
+                    </Pressable>
+                  </View>
+                )}
+              </View>
+            )}
+            {item.label === "Accessibility" && profilePanel === "accessibility" && (
+              <View style={styles.profileInlinePanel}>
+                {[
+                  ["stepFreeAccess", "Step-free access", "Prefer services with easier boarding"],
+                  ["prioritySeating", "Priority seating", "Show suitable seats first when available"],
+                  ["assistance", "Travel assistance", "Tell the operator you may need help"],
+                ].map(([setting, title, detail], index) => (
+                  <View key={setting} style={[styles.notificationSettingRow, index === 2 && styles.notificationSettingLast]}>
+                    <View style={styles.notificationSettingCopy}>
+                      <Text style={styles.notificationSettingTitle}>{title}</Text>
+                      <Text style={styles.notificationSettingDetail}>{detail}</Text>
+                    </View>
+                    <Switch
+                      onValueChange={(value) => updateAccessibilitySetting(setting as keyof AccessibilitySettings, value)}
+                      thumbColor="white"
+                      trackColor={{ false: "#C7D4CD", true: green }}
+                      value={accessibilitySettings[setting as keyof AccessibilitySettings]}
+                    />
+                  </View>
+                ))}
               </View>
             )}
             {item.label === "Language" && profilePanel === "language" && (
@@ -1968,7 +2695,7 @@ export default function Home() {
                 <View style={styles.paymentHint}>
                   <MaterialCommunityIcons name="lock-outline" color="#71857B" size={15} />
                   <Text style={styles.paymentHintText}>
-                    AddisGo never stores your payment PIN.
+                    SholGo never stores your payment PIN.
                   </Text>
                 </View>
               </View>
@@ -2030,23 +2757,33 @@ export default function Home() {
           </View>
           <View style={styles.savedPlacesGrid}>
             {savedPlaces.map((place) => (
-              <Pressable
-                key={place.label}
-                onPress={() => useSavedPlace(place)}
-                style={styles.savedPlaceCard}
-              >
-                <View style={styles.savedPlaceIcon}>
-                  <MaterialCommunityIcons
-                    name={place.icon as never}
-                    color={green}
-                    size={23}
-                  />
-                </View>
-                <Text style={styles.savedPlaceLabel}>{place.label}</Text>
-                <Text numberOfLines={1} style={styles.savedPlaceLocation}>
-                  {place.location}
-                </Text>
-              </Pressable>
+              <View key={place.label} style={styles.savedPlaceCard}>
+                <Pressable
+                  accessibilityLabel={`Use ${place.label} as destination`}
+                  onPress={() => useSavedPlace(place)}
+                  style={styles.savedPlaceMain}
+                >
+                  <View style={styles.savedPlaceIcon}>
+                    <MaterialCommunityIcons
+                      name={place.icon as never}
+                      color={green}
+                      size={23}
+                    />
+                  </View>
+                  <Text style={styles.savedPlaceLabel}>{place.label}</Text>
+                  <Text numberOfLines={1} style={styles.savedPlaceLocation}>
+                    {place.location}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityLabel={`Edit ${place.label} location`}
+                  hitSlop={8}
+                  onPress={() => setEditingSavedPlace(place)}
+                  style={styles.savedPlaceEditButton}
+                >
+                  <MaterialCommunityIcons name="pencil-outline" color={green} size={14} />
+                </Pressable>
+              </View>
             ))}
           </View>
         </View>
@@ -2087,7 +2824,7 @@ export default function Home() {
           <View style={styles.paymentHint}>
             <MaterialCommunityIcons name="lock-outline" color="#71857B" size={15} />
             <Text style={styles.paymentHintText}>
-              AddisGo never stores your payment PIN.
+              SholGo never stores your payment PIN.
             </Text>
           </View>
         </View>
@@ -2212,10 +2949,12 @@ export default function Home() {
       renderTrips()
     ) : tab === "Profile" ? (
       renderProfile()
+    ) : tab === "Support" ? (
+      renderSupport()
     ) : (
       <EmptyState
         title="Need help?"
-        detail="For journey support, contact AddisGo customer care before your departure."
+        detail="For journey support, contact SholGo customer care before your departure."
         action="Back to Home"
         onPress={() => setTab("Home")}
       />
@@ -2242,12 +2981,14 @@ export default function Home() {
         }}
         onSubmit={signIn}
         otpRequested={otpRequested}
+        demoOtp={demoOtp}
       />
       <NotificationCenter
         visible={notificationsVisible}
         notifications={notifications}
         onClose={() => setNotificationsVisible(false)}
         onClear={clearNotifications}
+        onOpenJourney={openNotificationJourney}
       />
       <PaymentModal
         visible={paymentVisible}
@@ -2271,15 +3012,35 @@ export default function Home() {
         }}
       />
       <LocationModal
-        visible={locationField !== null}
+        visible={locationField !== null || editingSavedPlace !== null}
         label={
-          locationField === "from"
+          editingSavedPlace
+            ? `Set ${editingSavedPlace.label}`
+            : locationField === "from"
             ? "Where are you leaving from?"
             : "Where are you going?"
         }
-        locations={locations}
-        onClose={() => setLocationField(null)}
-        onSelect={pickLocation}
+        detail={
+          editingSavedPlace
+            ? `Choose the stop you use most for ${editingSavedPlace.label.toLowerCase()}.`
+            : undefined
+        }
+        locations={
+          editingSavedPlace
+            ? Array.from(new Set([...cityStops, ...longStops]))
+            : locations
+        }
+        onClose={() => {
+          setLocationField(null);
+          setEditingSavedPlace(null);
+        }}
+        locating={locating}
+        onSelect={editingSavedPlace ? updateSavedPlaceLocation : pickLocation}
+        onUseNearby={
+          locationField === "from" && !editingSavedPlace
+            ? () => void useNearbyStop()
+            : undefined
+        }
       />
       <TicketModal
         ticket={detailTicket}
@@ -2290,7 +3051,9 @@ export default function Home() {
         tracking={liveTracking}
         loading={trackingLoading}
         error={trackingError}
+        lastRefreshed={trackingLastRefreshed}
         onClose={() => setTrackingTicket(null)}
+        onRefresh={() => void refreshTracking()}
       />
     </SafeAreaView>
   );

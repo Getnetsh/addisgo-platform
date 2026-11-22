@@ -35,11 +35,31 @@ export type RemoteTrip = {
   service: "city" | "long";
 };
 
+export type ServiceAlert = {
+  id: string;
+  serviceType: "city" | "long" | null;
+  severity: "good" | "minor" | "major";
+  title: string;
+  detail: string;
+  updatedAt: string;
+  routeCode: string | null;
+  operatorName: string | null;
+};
+
 export type SavedJourney = {
   id: string;
   journey_key: string;
   journey: { routeId?: string } & Record<string, unknown>;
   alerts_enabled: boolean;
+};
+
+export type SupportRequest = {
+  id: string;
+  category: "booking" | "bus_delay" | "lost_item" | "accessibility" | "other";
+  message: string;
+  status: "open" | "in_progress" | "resolved" | "closed";
+  operator_note?: string | null;
+  created_at: string;
 };
 
 export type RiderProfile = {
@@ -59,6 +79,9 @@ type ApiBooking = {
   seat_number: string;
   total_amount: number;
   status: "confirmed" | "cancelled";
+  boarding_status?: "not_checked_in" | "checked_in" | "boarded" | "no_show";
+  checked_in_at?: string | null;
+  boarded_at?: string | null;
   created_at: string;
   trips?: ApiTrip & { routes?: ApiTrip["route"] };
 };
@@ -70,16 +93,30 @@ type ApiNotification = {
   created_at: string;
   read_at: string | null;
   kind: string;
+  booking_id?: string | null;
+  trip_id?: string | null;
 };
 
 type ApiTracking = {
   trip?: {
     journey_status?: LiveTripTracking["journeyStatus"];
     live_location_label?: string | null;
+    live_latitude?: number | null;
+    live_longitude?: number | null;
     eta_minutes?: number | null;
     progress_percent?: number | null;
     tracking_updated_at?: string | null;
   };
+};
+
+type ApiServiceAlert = {
+  id: string;
+  service_type: "city" | "intercity" | null;
+  severity: ServiceAlert["severity"];
+  title: string;
+  detail: string;
+  updated_at: string;
+  route?: { public_code?: string; operator_name?: string } | null;
 };
 
 function requireApiUrl(): string {
@@ -140,7 +177,9 @@ export async function loadTrips(): Promise<RemoteTrip[]> {
       operator: route.operator_name ?? trip.coach_name,
       fare: `ETB ${trip.fare_etb}`,
       departure: formatTime(trip.departure_at),
+      departureAt: trip.departure_at,
       duration: duration(trip.departure_at, trip.arrival_at),
+      arrivalAt: trip.arrival_at,
       seats: trip.capacity,
       from: origin,
       to: destination,
@@ -149,11 +188,49 @@ export async function loadTrips(): Promise<RemoteTrip[]> {
   });
 }
 
+export async function loadServiceAlerts(): Promise<ServiceAlert[]> {
+  const response = await fetch(`${requireApiUrl()}/service-alerts`);
+  if (!response.ok) throw new Error("Service alerts are unavailable.");
+  const records = (await response.json()) as ApiServiceAlert[];
+  return records.map((alert) => ({
+    id: alert.id,
+    serviceType: alert.service_type === "intercity" ? "long" : alert.service_type,
+    severity: alert.severity,
+    title: alert.title,
+    detail: alert.detail,
+    updatedAt: alert.updated_at,
+    routeCode: alert.route?.public_code ?? null,
+    operatorName: alert.route?.operator_name ?? null,
+  }));
+}
+
 export async function loadSavedJourneys(accessToken: string): Promise<SavedJourney[]> {
   const response = await fetch(`${requireApiUrl()}/saved-journeys`, {
     headers: authorizedHeaders(accessToken),
   });
   if (!response.ok) throw new Error(await errorMessage(response, "Saved journeys are unavailable."));
+  return response.json();
+}
+
+export async function loadSupportRequests(accessToken: string): Promise<SupportRequest[]> {
+  const response = await fetch(`${requireApiUrl()}/support-requests/me`, {
+    headers: authorizedHeaders(accessToken),
+  });
+  if (!response.ok) throw new Error(await errorMessage(response, "Support requests are unavailable."));
+  return response.json();
+}
+
+export async function createSupportRequest(
+  accessToken: string,
+  category: SupportRequest["category"],
+  message: string,
+): Promise<SupportRequest> {
+  const response = await fetch(`${requireApiUrl()}/support-requests`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...authorizedHeaders(accessToken) },
+    body: JSON.stringify({ category, message }),
+  });
+  if (!response.ok) throw new Error(await errorMessage(response, "Your support request could not be sent."));
   return response.json();
 }
 
@@ -201,7 +278,13 @@ export async function requestPhoneOtp(phone: string): Promise<void> {
   }
 }
 
-export async function verifyPhoneOtp(phone: string, code: string): Promise<{ userId: string; accessToken: string }> {
+export type PhoneSession = {
+  userId: string;
+  accessToken: string;
+  refreshToken: string;
+};
+
+export async function verifyPhoneOtp(phone: string, code: string): Promise<PhoneSession> {
   const { url, key } = requireSupabase();
   const response = await fetch(`${url}/auth/v1/verify`, {
     method: "POST",
@@ -209,10 +292,24 @@ export async function verifyPhoneOtp(phone: string, code: string): Promise<{ use
     body: JSON.stringify({ phone, token: code, type: "sms" }),
   });
   const body = await response.json().catch(() => ({}));
-  if (!response.ok || !body.access_token || !body.user?.id) {
+  if (!response.ok || !body.access_token || !body.refresh_token || !body.user?.id) {
     throw new Error(body.msg ?? body.message ?? "The verification code is not valid.");
   }
-  return { userId: body.user.id, accessToken: body.access_token };
+  return { userId: body.user.id, accessToken: body.access_token, refreshToken: body.refresh_token };
+}
+
+export async function refreshPhoneSession(refreshToken: string): Promise<PhoneSession> {
+  const { url, key } = requireSupabase();
+  const response = await fetch(`${url}/auth/v1/token?grant_type=refresh_token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", apikey: key },
+    body: JSON.stringify({ refresh_token: refreshToken }),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok || !body.access_token || !body.refresh_token || !body.user?.id) {
+    throw new Error(body.msg ?? body.message ?? "Your sign-in session has expired.");
+  }
+  return { userId: body.user.id, accessToken: body.access_token, refreshToken: body.refresh_token };
 }
 
 export async function createBooking(input: {
@@ -231,7 +328,7 @@ export async function createBooking(input: {
     body: JSON.stringify({
       trip_id: input.tripId,
       seat_number: input.seatNumber,
-      passenger_name: "AddisGo Rider",
+      passenger_name: "SholGo Rider",
       passenger_phone: input.phone,
       hold_token: input.holdToken,
     }),
@@ -259,10 +356,12 @@ export async function loadBookings(accessToken: string): Promise<Ticket[]> {
       id: trip?.id ?? booking.id,
       bookingId: booking.id,
       route: `${origin} → ${destination}`,
-      operator: route.operator_name ?? trip?.coach_name ?? "AddisGo operator",
+      operator: route.operator_name ?? trip?.coach_name ?? "SholGo operator",
       fare: `ETB ${booking.total_amount}`,
       departure: trip?.departure_at ? formatTime(trip.departure_at) : "Scheduled",
+      departureAt: trip?.departure_at,
       duration: trip?.arrival_at && trip?.departure_at ? duration(trip.departure_at, trip.arrival_at) : "",
+      arrivalAt: trip?.arrival_at,
       seats: trip?.capacity ?? 1,
       from: origin,
       to: destination,
@@ -271,6 +370,9 @@ export async function loadBookings(accessToken: string): Promise<Ticket[]> {
       seat: booking.seat_number,
       paidAt: new Date(booking.created_at).toLocaleDateString(),
       status: booking.status === "cancelled" ? "cancelled" : "active",
+      boardingStatus: booking.boarding_status ?? "not_checked_in",
+      checkedInAt: booking.checked_in_at ?? undefined,
+      boardedAt: booking.boarded_at ?? undefined,
     };
   });
 }
@@ -289,6 +391,8 @@ export async function loadBookingTracking(
   return {
     journeyStatus: record.trip?.journey_status ?? "scheduled",
     locationLabel: record.trip?.live_location_label ?? null,
+    latitude: record.trip?.live_latitude ?? null,
+    longitude: record.trip?.live_longitude ?? null,
     etaMinutes: record.trip?.eta_minutes ?? null,
     progressPercent: record.trip?.progress_percent ?? 0,
     updatedAt: record.trip?.tracking_updated_at ?? null,
@@ -348,6 +452,8 @@ export async function loadNotifications(accessToken: string): Promise<AppNotific
         ? "success"
         : "info",
     read: Boolean(notification.read_at),
+    bookingId: notification.booking_id ?? undefined,
+    tripId: notification.trip_id ?? undefined,
   }));
 }
 

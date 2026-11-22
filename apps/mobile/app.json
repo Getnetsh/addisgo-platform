@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "AddisGo",
+    "name": "SholGo",
     "slug": "addisgo",
     "scheme": "addisgo",
     "version": "1.0.0",
@@ -8,7 +8,13 @@
     "userInterfaceStyle": "light",
     "plugins": [
       "expo-router",
-      "expo-status-bar"
+      "expo-status-bar",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "SholGo uses your location only when you tap Near me to find a nearby bus stop."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

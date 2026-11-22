@@ -1,4 +1,5 @@
 import { LinearGradient } from "expo-linear-gradient";
+import { useState } from "react";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import QRCode from "react-native-qrcode-svg";
 import Svg, { Circle, Path } from "react-native-svg";
@@ -15,12 +16,43 @@ import { destinationImages } from "./data";
 import { styles } from "./styles";
 import { gold, green, ink } from "./theme";
 import type { AppNotification, LiveTripTracking, Tab, Ticket, Trip } from "./types";
+
+function estimatedArrival(departure: string, duration: string): string {
+  const [hours, minutes] = departure.split(":").map(Number);
+  const durationHours = Number(duration.match(/(\d+)h/)?.[1] ?? 0);
+  const durationMinutes = Number(duration.match(/(\d+) min/)?.[1] ?? 0);
+  const totalMinutes = hours * 60 + minutes + durationHours * 60 + durationMinutes;
+  const arrivalHours = Math.floor((totalMinutes / 60) % 24)
+    .toString()
+    .padStart(2, "0");
+  const arrivalMinutes = (totalMinutes % 60).toString().padStart(2, "0");
+  return `${arrivalHours}:${arrivalMinutes}`;
+}
+
+function departureCountdown(departureAt?: string): { label: string; urgent: boolean } | null {
+  if (!departureAt || Number.isNaN(Date.parse(departureAt))) return null;
+  const minutes = Math.ceil((Date.parse(departureAt) - Date.now()) / 60_000);
+  if (minutes <= 0) return { label: "Departure time has passed", urgent: true };
+  if (minutes <= 20) return { label: `Boarding soon · ${minutes} min`, urgent: true };
+  if (minutes < 60) return { label: `Departs in ${minutes} min`, urgent: false };
+  if (minutes < 24 * 60) {
+    const hours = Math.floor(minutes / 60);
+    return { label: `Departs in ${hours}h ${minutes % 60}m`, urgent: false };
+  }
+  return {
+    label: `Departs ${new Date(departureAt).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}`,
+    urgent: false,
+  };
+}
+
 export function SwitchButton({
   active,
+  icon,
   label,
   onPress,
 }: {
   active: boolean;
+  icon?: string;
   label: string;
   onPress: () => void;
 }) {
@@ -29,6 +61,13 @@ export function SwitchButton({
       onPress={onPress}
       style={[styles.switchChoice, active && styles.switchChoiceActive]}
     >
+      {icon ? (
+        <MaterialCommunityIcons
+          name={icon as never}
+          color={active ? "white" : green}
+          size={17}
+        />
+      ) : null}
       <Text style={[styles.switchText, active && styles.switchTextActive]}>
         {label}
       </Text>
@@ -206,40 +245,105 @@ export function TripCard({
   onPress,
   saved = false,
   onToggleSaved,
+  comparing = false,
+  onToggleCompare,
 }: {
   trip: Trip;
   onPress: () => void;
   saved?: boolean;
   onToggleSaved?: () => void;
+  comparing?: boolean;
+  onToggleCompare?: () => void;
 }) {
+  const limitedSeats = trip.seats <= 10;
+  const arrival = estimatedArrival(trip.departure, trip.duration);
   return (
     <View style={styles.tripCard}>
-      <View style={styles.tripLead}>
-        <View style={styles.tripBusIcon}>
-          <MaterialCommunityIcons name="bus" color={green} size={27} />
+      <View style={styles.tripMainRow}>
+        <View style={styles.tripTimeColumn}>
+          <Text style={styles.tripDepartureTime}>{trip.departure}</Text>
+          <Text style={styles.tripDepartureLabel}>DEPARTS</Text>
+        </View>
+        <View style={styles.tripTimeline}>
+          <View style={styles.tripTimelineDot} />
+          <View style={styles.tripTimelineLine} />
+          <View style={styles.tripTimelineDot} />
         </View>
         <View style={styles.tripInfo}>
-          <Text style={styles.route}>{trip.route}</Text>
-          <Text style={styles.operator}>{trip.operator}</Text>
-          <Text style={styles.tripMeta}>
-            {trip.departure} · {trip.duration} · {trip.seats} seats
+          <Text numberOfLines={1} style={styles.route}>
+            {trip.from ?? trip.route} → {trip.to ?? "Destination"}
           </Text>
+          <Text numberOfLines={1} style={styles.operator}>
+            {trip.route} · {trip.operator}
+          </Text>
+          <Text style={styles.tripMeta}>{trip.duration} · Arrives {arrival}</Text>
+        </View>
+        <View style={styles.tripFareGroup}>
+          <Text style={styles.tripFareLabel}>ONE WAY</Text>
+          <Text style={styles.fare}>{trip.fare}</Text>
         </View>
       </View>
-      <View style={styles.tripAction}>
-        {onToggleSaved ? (
-          <Pressable accessibilityLabel={saved ? "Remove saved journey" : "Save journey"} onPress={onToggleSaved} style={styles.saveJourneyButton}>
-            <MaterialCommunityIcons name={saved ? "star" : "star-outline"} color={saved ? gold : green} size={20} />
+      <View style={styles.tripCardFooter}>
+        <View
+          style={[
+            styles.tripAvailabilityPill,
+            limitedSeats && styles.tripAvailabilityPillLimited,
+          ]}
+        >
+          <View
+            style={[
+              styles.tripAvailabilityDot,
+              limitedSeats && styles.tripAvailabilityDotLimited,
+            ]}
+          />
+          <Text
+            style={[
+              styles.tripAvailabilityText,
+              limitedSeats && styles.tripAvailabilityTextLimited,
+            ]}
+          >
+            {limitedSeats ? "Limited seats" : `${trip.seats} seats available`}
+          </Text>
+        </View>
+        <View style={styles.tripFooterActions}>
+          {onToggleSaved ? (
+            <Pressable accessibilityLabel={saved ? "Remove saved journey" : "Save journey"} onPress={onToggleSaved} style={styles.saveJourneyButton}>
+              <MaterialCommunityIcons name={saved ? "star" : "star-outline"} color={saved ? gold : green} size={20} />
+            </Pressable>
+          ) : null}
+          {onToggleCompare ? (
+            <Pressable onPress={onToggleCompare} style={styles.compareJourneyButton}>
+              <MaterialCommunityIcons name={comparing ? "check-circle" : "compare-horizontal"} color={comparing ? gold : green} size={18} />
+            </Pressable>
+          ) : null}
+          <Pressable onPress={onPress} style={styles.selectButton}>
+            <Text style={styles.selectButtonText}>Choose seat</Text>
+            <MaterialCommunityIcons name="arrow-right" color="white" size={14} />
           </Pressable>
-        ) : null}
-        <Text style={styles.fare}>{trip.fare}</Text>
-        <Pressable onPress={onPress} style={styles.selectButton}>
-          <Text style={styles.selectButtonText}>Select seat</Text>
-        </Pressable>
+        </View>
       </View>
     </View>
   );
 }
+
+export function ScheduleLoadingSkeleton() {
+  return (
+    <View style={styles.scheduleSkeletonList}>
+      {["first", "second", "third"].map((key) => (
+        <View key={key} style={styles.scheduleSkeletonCard}>
+          <View style={styles.scheduleSkeletonIcon} />
+          <View style={styles.scheduleSkeletonCopy}>
+            <View style={styles.scheduleSkeletonRoute} />
+            <View style={styles.scheduleSkeletonDetail} />
+            <View style={styles.scheduleSkeletonMeta} />
+          </View>
+          <View style={styles.scheduleSkeletonFare} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
 export function EmptyState({
   title,
   detail,
@@ -285,7 +389,7 @@ export function TripsEmptyState({ onPress }: { onPress: () => void }) {
         <MaterialCommunityIcons name="magnify" color="white" size={20} />
         <Text style={styles.emptyActionText}>Find a bus</Text>
       </Pressable>
-      <Text style={styles.emptyHint}>Plan your next journey with AddisGo</Text>
+      <Text style={styles.emptyHint}>Plan your next journey with SholGo</Text>
     </View>
   );
 }
@@ -298,20 +402,41 @@ export function ReceiptCard({
   onPress: () => void;
   onRebook?: () => void;
 }) {
+  const cancelled = ticket.status === "cancelled";
   return (
     <View style={styles.receipt}>
-      <View style={styles.receiptInfo}>
-        <Text style={styles.receiptLabel}>
-          ADDISGO · {ticket.status === "cancelled" ? "CANCELLED TICKET" : "PAID TICKET"}
-        </Text>
-        <Text style={styles.receiptRoute}>{ticket.route}</Text>
-        <Text style={styles.receiptDetail}>
-          {ticket.operator} · Seat {ticket.seat}
-        </Text>
-        <Text style={styles.receiptDetail}>
-          {ticket.departure} · {ticket.paidAt}
-        </Text>
-        <Text style={styles.receiptReference}>Reference · {ticket.reference}</Text>
+      <View style={styles.receiptMain}>
+        <View style={[styles.receiptRail, cancelled && styles.receiptRailCancelled]}>
+          <MaterialCommunityIcons
+            name={cancelled ? "close-circle-outline" : "ticket-confirmation-outline"}
+            color="white"
+            size={24}
+          />
+          <Text style={styles.receiptRailLabel}>{cancelled ? "CANCELLED" : "TRIP"}</Text>
+          <Text style={styles.receiptRailDate}>{ticket.paidAt}</Text>
+        </View>
+        <View style={styles.receiptInfo}>
+          <View style={styles.receiptTopline}>
+            <Text style={styles.receiptLabel}>SHOLGO RECEIPT</Text>
+            <View style={[styles.receiptStatusPill, cancelled && styles.receiptStatusPillCancelled]}>
+              <View style={[styles.receiptStatusDot, cancelled && styles.receiptStatusDotCancelled]} />
+              <Text style={[styles.receiptStatusText, cancelled && styles.receiptStatusTextCancelled]}>
+                {cancelled ? "Cancelled" : "Paid"}
+              </Text>
+            </View>
+          </View>
+          <Text numberOfLines={1} style={styles.receiptRoute}>{ticket.route}</Text>
+          <Text numberOfLines={1} style={styles.receiptDetail}>
+            {ticket.operator} · Seat {ticket.seat}
+          </Text>
+          <View style={styles.receiptMetaRow}>
+            <MaterialCommunityIcons name="clock-outline" color="#6F857A" size={13} />
+            <Text style={styles.receiptMetaText}>{ticket.departure}</Text>
+            <View style={styles.receiptMetaDivider} />
+            <Text style={styles.receiptMetaText}>{ticket.fare}</Text>
+          </View>
+          <Text numberOfLines={1} style={styles.receiptReference}>Ref · {ticket.reference}</Text>
+        </View>
       </View>
       <View style={styles.receiptActions}>
         <Pressable onPress={onPress} style={styles.receiptTicketAction}>
@@ -335,6 +460,8 @@ export function UpcomingTripCard({
   onTrackBus,
   onChangeTrip,
   onCancelTrip,
+  changeAllowed,
+  changeWindowDetail,
   reminderSet,
   onSetReminder,
 }: {
@@ -343,20 +470,41 @@ export function UpcomingTripCard({
   onTrackBus: () => void;
   onChangeTrip: () => void;
   onCancelTrip: () => void;
+  changeAllowed: boolean;
+  changeWindowDetail: string;
   reminderSet: boolean;
   onSetReminder: () => void;
 }) {
+  const countdown = departureCountdown(ticket.departureAt);
+  const boarding = ticket.boardingStatus ?? "not_checked_in";
+  const boardingCopy = boarding === "boarded"
+    ? { icon: "bus-check", label: "ON BOARD" }
+    : boarding === "checked_in"
+      ? { icon: "check-decagram", label: "CHECKED IN" }
+      : boarding === "no_show"
+        ? { icon: "clock-alert-outline", label: "MISSED BOARDING" }
+        : { icon: "qrcode-scan", label: "TICKET READY" };
+  const boardingTime = boarding === "boarded" ? ticket.boardedAt : boarding === "checked_in" ? ticket.checkedInAt : undefined;
   return (
     <View style={styles.upcomingTripCard}>
       <View style={styles.upcomingTripTopline}>
         <View style={styles.upcomingLiveBadge}>
           <View style={styles.upcomingLiveDot} />
-          <Text style={styles.upcomingLiveText}>TRAVEL PASS READY</Text>
+          <MaterialCommunityIcons color="#14743C" name={boardingCopy.icon as never} size={13} />
+          <Text style={styles.upcomingLiveText}>{boardingCopy.label}</Text>
         </View>
         <MaterialCommunityIcons name="bus-clock" color={green} size={23} />
       </View>
       <Text style={styles.upcomingTripRoute}>{ticket.route}</Text>
       <Text style={styles.upcomingTripOperator}>{ticket.operator}</Text>
+      {boardingTime ? <View style={styles.boardingTimeRow}>
+        <MaterialCommunityIcons color={green} name="clock-check-outline" size={15} />
+        <Text style={styles.boardingTimeText}>{boarding === "boarded" ? "Boarded" : "Checked in"} at {new Date(boardingTime).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</Text>
+      </View> : null}
+      {countdown ? <View style={[styles.upcomingCountdown, countdown.urgent && styles.upcomingCountdownUrgent]}>
+        <MaterialCommunityIcons color={countdown.urgent ? "#A85B00" : green} name={countdown.urgent ? "clock-alert-outline" : "clock-fast"} size={15} />
+        <Text style={[styles.upcomingCountdownText, countdown.urgent && styles.upcomingCountdownTextUrgent]}>{countdown.label}</Text>
+      </View> : null}
       <View style={styles.upcomingTripDetails}>
         <View>
           <Text style={styles.upcomingTripKey}>DEPARTURE</Text>
@@ -396,15 +544,18 @@ export function UpcomingTripCard({
             {reminderSet ? "Reminder set" : "Remind me"}
           </Text>
         </Pressable>
-        <Pressable onPress={onChangeTrip} style={styles.changeTripAction}>
+        <Pressable disabled={!changeAllowed} onPress={onChangeTrip} style={[styles.changeTripAction, !changeAllowed && styles.tripActionDisabled]}>
           <MaterialCommunityIcons name="calendar-edit" color={green} size={17} />
           <Text style={styles.changeTripActionText}>Change trip</Text>
         </Pressable>
-        <Pressable onPress={onCancelTrip} style={styles.cancelTripAction}>
+        <Pressable disabled={!changeAllowed} onPress={onCancelTrip} style={[styles.cancelTripAction, !changeAllowed && styles.tripActionDisabled]}>
           <MaterialCommunityIcons name="close-circle-outline" color="#B44A3D" size={17} />
           <Text style={styles.cancelTripActionText}>Cancel trip</Text>
         </Pressable>
       </View>
+      <Text style={[styles.tripChangePolicy, !changeAllowed && styles.tripChangePolicyLocked]}>
+        {changeWindowDetail}
+      </Text>
     </View>
   );
 }
@@ -414,13 +565,17 @@ export function TripTrackingModal({
   tracking,
   loading,
   error,
+  lastRefreshed,
   onClose,
+  onRefresh,
 }: {
   ticket: Ticket | null;
   tracking: LiveTripTracking | null;
   loading: boolean;
   error: string | null;
+  lastRefreshed: Date | null;
   onClose: () => void;
+  onRefresh: () => void;
 }) {
   const [from, to] = ticket?.route.includes("→")
     ? ticket.route.split("→").map((place) => place.trim())
@@ -431,6 +586,17 @@ export function TripTrackingModal({
   const etaLabel = tracking?.etaMinutes === null || tracking?.etaMinutes === undefined
     ? "—"
     : `${tracking.etaMinutes} min`;
+  const estimatedArrivalLabel = tracking?.etaMinutes === null || tracking?.etaMinutes === undefined
+    ? null
+    : new Date(Date.now() + tracking.etaMinutes * 60_000).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  const hasLiveCoordinates = tracking?.latitude !== null && tracking?.latitude !== undefined
+    && tracking?.longitude !== null && tracking?.longitude !== undefined;
+  const liveLocationIsStale = tracking?.updatedAt
+    ? Date.now() - new Date(tracking.updatedAt).getTime() > 10 * 60 * 1000
+    : false;
 
   return (
     <Modal
@@ -447,9 +613,14 @@ export function TripTrackingModal({
               <Text style={styles.receiptLabel}>LIVE JOURNEY</Text>
               <Text style={styles.trackingModalTitle}>Track your bus</Text>
             </View>
-            <Pressable onPress={onClose} style={styles.trackingCloseButton}>
-              <MaterialCommunityIcons name="close" color={ink} size={22} />
-            </Pressable>
+            <View style={styles.trackingHeaderActions}>
+              <Pressable disabled={loading} onPress={onRefresh} style={[styles.trackingRefreshButton, loading && styles.trackingRefreshButtonDisabled]}>
+                <MaterialCommunityIcons name="refresh" color={green} size={19} />
+              </Pressable>
+              <Pressable onPress={onClose} style={styles.trackingCloseButton}>
+                <MaterialCommunityIcons name="close" color={ink} size={22} />
+              </Pressable>
+            </View>
           </View>
           <View style={styles.trackingStatusCard}>
             <View style={styles.trackingBusIcon}>
@@ -466,14 +637,23 @@ export function TripTrackingModal({
                     ? error
                     : tracking?.locationLabel
                       ? `Bus currently near ${tracking.locationLabel}.`
+                      : tracking?.latitude !== null && tracking?.latitude !== undefined
+                        ? "Live GPS position received from your operator."
                       : "Live location will appear when the operator starts the journey."}
               </Text>
             </View>
             <View style={styles.trackingEta}>
               <Text style={styles.trackingEtaValue}>{etaLabel}</Text>
               <Text style={styles.trackingEtaLabel}>ETA</Text>
+              {estimatedArrivalLabel ? <Text style={styles.trackingArrivalTime}>~{estimatedArrivalLabel}</Text> : null}
             </View>
           </View>
+          {hasLiveCoordinates ? (
+            <View style={styles.trackingGpsBadge}>
+              <MaterialCommunityIcons color={green} name="crosshairs-gps" size={15} />
+              <Text style={styles.trackingGpsText}>{liveLocationIsStale ? "Last GPS update is over 10 min old" : "Live GPS shared by operator"}</Text>
+            </View>
+          ) : null}
           <View style={styles.liveMapCard}>
             <Text style={styles.liveMapLabel}>LIVE ROUTE</Text>
             <Svg width="100%" height="112" viewBox="0 0 320 112">
@@ -511,6 +691,8 @@ export function TripTrackingModal({
               <Text style={[styles.trackingStatusText, styles.trackingProgressText]}>
                 {tracking ? `${tracking.progressPercent}% of the route completed` : "Waiting for live route updates"}
               </Text>
+              {tracking?.updatedAt ? <Text style={styles.trackingUpdatedText}>Last updated {new Date(tracking.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}{liveLocationIsStale ? " · waiting for a fresh operator update" : ""}</Text> : null}
+              {lastRefreshed ? <Text style={styles.trackingRefreshText}>Checked {lastRefreshed.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · refreshes every 30 sec</Text> : null}
             </View>
           </View>
           <View style={styles.trackingInfoRow}>
@@ -547,24 +729,24 @@ export function BottomNavigation({
   const items: [string, Tab][] = [
     ["home-variant-outline", "Home"],
     ["map-marker-path", "My Trips"],
-    ["ticket-confirmation-outline", "Bookings"],
-    ["account-outline", "Profile"],
+    ["headset", "Support"],
+    ["account-circle-outline", "Profile"],
   ];
   return (
     <View style={styles.navigation}>
-      {items.map(([icon, label]) => (
+      {items.map(([icon, tab]) => (
         <Pressable
-          key={label}
-          onPress={() => onChange(label)}
+          key={tab}
+          onPress={() => onChange(tab)}
           style={styles.navItem}
         >
           <MaterialCommunityIcons
             name={icon as never}
-            color={active === label ? green : "#677C71"}
+            color={active === tab ? green : "#677C71"}
             size={26}
           />
-          <Text style={[styles.navLabel, active === label && styles.navActive]}>
-            {label}
+          <Text style={[styles.navLabel, active === tab && styles.navActive]}>
+            {tab}
           </Text>
         </Pressable>
       ))}
@@ -577,11 +759,13 @@ export function NotificationCenter({
   notifications,
   onClose,
   onClear,
+  onOpenJourney,
 }: {
   visible: boolean;
   notifications: AppNotification[];
   onClose: () => void;
   onClear: () => void;
+  onOpenJourney: (notification: AppNotification) => void;
 }) {
   return (
     <Modal
@@ -615,8 +799,10 @@ export function NotificationCenter({
                 showsVerticalScrollIndicator={false}
               >
                 {notifications.map((notification) => (
-                  <View
+                  <Pressable
                     key={notification.id}
+                    disabled={!notification.bookingId && !notification.tripId}
+                    onPress={() => onOpenJourney(notification)}
                     style={[
                       styles.notificationItem,
                       !notification.read && styles.notificationItemUnread,
@@ -655,8 +841,9 @@ export function NotificationCenter({
                       <Text style={styles.notificationItemTime}>
                         {formatNotificationTime(notification.createdAt)}
                       </Text>
+                      {(notification.bookingId || notification.tripId) ? <Text style={styles.notificationJourneyAction}>Open journey →</Text> : null}
                     </View>
-                  </View>
+                  </Pressable>
                 ))}
               </ScrollView>
               <Pressable onPress={onClear} style={styles.notificationClear}>
@@ -704,6 +891,7 @@ export function SignInModal({
   onClose,
   onSubmit,
   otpRequested,
+  demoOtp,
 }: {
   visible: boolean;
   phone: string;
@@ -713,6 +901,7 @@ export function SignInModal({
   onClose: () => void;
   onSubmit: () => void;
   otpRequested: boolean;
+  demoOtp: boolean;
 }) {
   return (
     <Modal
@@ -723,9 +912,11 @@ export function SignInModal({
     >
       <View style={styles.modalBackdrop}>
         <View style={styles.modalCard}>
-          <Text style={styles.modalTitle}>Sign in to AddisGo</Text>
+          <Text style={styles.modalTitle}>Sign in to SholGo</Text>
           <Text style={styles.modalDetail}>
-            Enter your mobile number and verification code to continue.
+            {otpRequested && demoOtp
+              ? "For this local preview, enter 1234. No SMS will be sent."
+              : "Enter your mobile number and verification code to continue."}
           </Text>
           <TextInput
             value={phone}
@@ -739,7 +930,7 @@ export function SignInModal({
               value={otp}
               onChangeText={setOtp}
               keyboardType="number-pad"
-              maxLength={6}
+              maxLength={demoOtp ? 4 : 6}
               secureTextEntry
               style={styles.phoneInput}
               placeholder="Verification code"
@@ -758,6 +949,67 @@ export function SignInModal({
     </Modal>
   );
 }
+type EthiopianPaymentMethod = {
+  accent: string;
+  code: string;
+  domain: string;
+  name: string;
+  type: string;
+};
+
+const ethiopianPaymentMethods: EthiopianPaymentMethod[] = [
+  { accent: "#1F74D1", code: "T", domain: "telebirr.et", name: "Telebirr", type: "Mobile wallet" },
+  { accent: "#197A51", code: "CBE", domain: "combanketh.et", name: "CBE Birr", type: "Commercial Bank of Ethiopia" },
+  { accent: "#E87329", code: "A", domain: "awashbank.com", name: "Awash Bank", type: "Mobile or internet banking" },
+  { accent: "#173E7A", code: "D", domain: "dashenbanksc.com", name: "Dashen Bank", type: "Mobile or internet banking" },
+  { accent: "#6A3D93", code: "BOA", domain: "bankofabyssinia.com", name: "Bank of Abyssinia", type: "Mobile or internet banking" },
+  { accent: "#00865A", code: "COOP", domain: "coopbankoromia.com.et", name: "Coopbank", type: "Mobile or internet banking" },
+  { accent: "#0A9257", code: "AB", domain: "abaybank.com.et", name: "Abay Bank", type: "Bank transfer" },
+  { accent: "#123B6D", code: "AIB", domain: "addisintbanksc.com", name: "Addis International Bank", type: "Bank transfer" },
+  { accent: "#A64221", code: "AH", domain: "ahadubank.com", name: "Ahadu Bank", type: "Bank transfer" },
+  { accent: "#295D40", code: "AM", domain: "amharabank.com.et", name: "Amhara Bank", type: "Bank transfer" },
+  { accent: "#167755", code: "BOO", domain: "coopbankoromia.com.et", name: "Bank of Oromiyaa", type: "Bank transfer" },
+  { accent: "#B04A1A", code: "BE", domain: "berhanbanksc.com", name: "Berhan Bank", type: "Bank transfer" },
+  { accent: "#8B302F", code: "BU", domain: "bunnabanksc.com", name: "Bunna Bank", type: "Bank transfer" },
+  { accent: "#035E87", code: "DG", domain: "debubglobalbank.com", name: "Debub Global Bank", type: "Bank transfer" },
+  { accent: "#394D63", code: "DBE", domain: "dbethiopia.gov.et", name: "Development Bank of Ethiopia", type: "Bank transfer" },
+  { accent: "#6E236A", code: "EN", domain: "enatbanksc.com", name: "Enat Bank", type: "Bank transfer" },
+  { accent: "#C55B1A", code: "GD", domain: "gadaabank.com.et", name: "Gadaa Bank", type: "Bank transfer" },
+  { accent: "#22623C", code: "GB", domain: "gohbetochbank.com", name: "Goh Betoch Bank", type: "Bank transfer" },
+  { accent: "#114A83", code: "HB", domain: "hibretbank.com", name: "Hibret Bank", type: "Bank transfer" },
+  { accent: "#336B52", code: "HJ", domain: "hijrbank.com", name: "Hijra Bank", type: "Bank transfer" },
+  { accent: "#CB9B1F", code: "LB", domain: "lionbank.com", name: "Lion International Bank", type: "Bank transfer" },
+  { accent: "#143B6D", code: "NIB", domain: "nibbanksc.com", name: "Nib International Bank", type: "Bank transfer" },
+  { accent: "#24835C", code: "OM", domain: "omobanksc.com", name: "Omo Bank", type: "Bank transfer" },
+  { accent: "#7C4044", code: "RB", domain: "rammisbank.et", name: "Rammis Bank", type: "Bank transfer" },
+  { accent: "#1E7C69", code: "SH", domain: "shabellebank.com", name: "Shabelle Bank", type: "Bank transfer" },
+  { accent: "#0D6D51", code: "SD", domain: "sidamabanksc.com", name: "Sidama Bank", type: "Bank transfer" },
+  { accent: "#68461E", code: "SK", domain: "siketbank.com", name: "Siket Bank", type: "Bank transfer" },
+  { accent: "#7B287C", code: "SQ", domain: "sinqeebank.com", name: "Sinqee Bank", type: "Bank transfer" },
+  { accent: "#1D6B9F", code: "TS", domain: "tsehaybank.com", name: "Tsehay Bank", type: "Bank transfer" },
+  { accent: "#A4531C", code: "TD", domain: "tsedeybank.com", name: "Tsedey Bank", type: "Bank transfer" },
+  { accent: "#00715D", code: "WG", domain: "wegagen.com", name: "Wegagen Bank", type: "Bank transfer" },
+  { accent: "#6A4234", code: "ZZ", domain: "zamzambank.com", name: "Zamzam Bank", type: "Bank transfer" },
+  { accent: "#174B79", code: "ZM", domain: "zemenbank.com", name: "Zemen Bank", type: "Bank transfer" },
+];
+
+function OnlineBankMark({ method, small = false }: { method: EthiopianPaymentMethod; small?: boolean }) {
+  const [logoFailed, setLogoFailed] = useState(false);
+  return (
+    <View style={[styles.paymentBankMark, small && styles.paymentBankMarkSmall, { backgroundColor: method.accent }]}>
+      {!logoFailed ? (
+        <Image
+          onError={() => setLogoFailed(true)}
+          source={{ uri: `https://www.google.com/s2/favicons?domain=${method.domain}&sz=128` }}
+          style={styles.paymentBankLogo}
+        />
+      ) : (
+        <Text style={[styles.paymentBankMarkText, small && styles.paymentBankMarkTextSmall]}>{method.code}</Text>
+      )}
+    </View>
+  );
+}
+
 export function PaymentModal({
   visible,
   trip,
@@ -773,8 +1025,10 @@ export function PaymentModal({
   totalFare: string | null;
   passengers: number;
   onClose: () => void;
-  onConfirm: () => void;
+  onConfirm: (paymentMethod: string) => void;
 }) {
+  const [selectedMethod, setSelectedMethod] = useState(ethiopianPaymentMethods[0]);
+  const [showMethods, setShowMethods] = useState(false);
   return (
     <Modal
       transparent
@@ -793,7 +1047,7 @@ export function PaymentModal({
           </View>
           <Text style={styles.modalTitle}>Review your payment</Text>
           <Text style={styles.modalDetail}>
-            Confirm your journey before AddisGo issues your ticket.
+            Confirm your journey before SholGo issues your ticket.
           </Text>
           <View style={styles.checkoutSteps}>
             <CheckoutStep icon="check" label="Review" active />
@@ -813,30 +1067,51 @@ export function PaymentModal({
             </View>
             <Text style={styles.paymentFare}>{totalFare ?? trip?.fare}</Text>
           </View>
-          <View style={styles.paymentMethod}>
-            <View style={styles.telebirrMark}>
-              <Text style={styles.telebirrMarkText}>T</Text>
-            </View>
-            <View>
-              <Text style={styles.methodTitle}>Telebirr</Text>
-              <Text style={styles.methodCaption}>
-                Payment confirmation · no money charged
-              </Text>
-            </View>
-            <MaterialCommunityIcons
-              name="check-circle"
-              color={green}
-              size={22}
-              style={styles.methodCheck}
-            />
+          <View style={styles.paymentMethodsHeader}>
+            <Text style={styles.paymentMethodsTitle}>Choose payment method</Text>
+            <Text style={styles.paymentMethodsCaption}>Demo checkout · no money is charged</Text>
           </View>
-          <Pressable onPress={onConfirm} style={styles.paymentButton}>
+          <Pressable onPress={() => setShowMethods((current) => !current)} style={styles.paymentSelector}>
+            <OnlineBankMark method={selectedMethod} />
+            <View style={styles.paymentMethodOptionCopy}>
+              <Text style={styles.paymentMethodOptionTitle}>{selectedMethod.name}</Text>
+              <Text style={styles.paymentMethodOptionDetail}>{selectedMethod.type}</Text>
+            </View>
+            <MaterialCommunityIcons name={showMethods ? "chevron-up" : "chevron-down"} color={green} size={23} />
+          </Pressable>
+          {showMethods ? (
+            <ScrollView contentContainerStyle={styles.paymentMethodDropdown} nestedScrollEnabled style={styles.paymentMethodDropdownScroll}>
+              {ethiopianPaymentMethods.map((method) => (
+              <Pressable
+                key={method.name}
+                onPress={() => {
+                  setSelectedMethod(method);
+                  setShowMethods(false);
+                }}
+                style={[
+                  styles.paymentMethodOption,
+                  selectedMethod.name === method.name && styles.paymentMethodOptionSelected,
+                ]}
+              >
+                <OnlineBankMark method={method} small />
+                <View style={styles.paymentMethodOptionCopy}>
+                  <Text numberOfLines={1} style={styles.paymentMethodOptionTitle}>{method.name}</Text>
+                  <Text numberOfLines={1} style={styles.paymentMethodOptionDetail}>{method.type}</Text>
+                </View>
+                {selectedMethod.name === method.name ? (
+                  <MaterialCommunityIcons name="check-circle" color={green} size={18} />
+                ) : null}
+              </Pressable>
+            ))}
+            </ScrollView>
+          ) : null}
+          <Pressable onPress={() => onConfirm(selectedMethod.name)} style={styles.paymentButton}>
             <MaterialCommunityIcons
               name="lock-check-outline"
               color="white"
               size={19}
             />
-            <Text style={styles.continueButtonText}>Confirm payment</Text>
+            <Text style={styles.continueButtonText}>Continue with {selectedMethod.name}</Text>
           </Pressable>
           <Pressable onPress={onClose} style={styles.cancelButton}>
             <Text style={styles.cancelText}>Go back</Text>
@@ -874,7 +1149,7 @@ export function BookingConfirmedModal({
           </View>
           <Text style={styles.confirmationTitle}>Booking confirmed</Text>
           <Text style={styles.confirmationDetail}>
-            Your AddisGo travel pass is ready. Keep it available when you board.
+            Your SholGo travel pass is ready. Keep it available when you board.
           </Text>
           <View style={styles.confirmationSummary}>
             <View>
@@ -936,15 +1211,21 @@ export function CheckoutStep({
 export function LocationModal({
   visible,
   label,
+  detail,
+  locating = false,
   locations,
   onClose,
   onSelect,
+  onUseNearby,
 }: {
   visible: boolean;
   label: string;
+  detail?: string;
+  locating?: boolean;
   locations: string[];
   onClose: () => void;
   onSelect: (location: string) => void;
+  onUseNearby?: () => void;
 }) {
   return (
     <Modal
@@ -957,8 +1238,28 @@ export function LocationModal({
         <View style={styles.modalCard}>
           <Text style={styles.modalTitle}>{label}</Text>
           <Text style={styles.modalDetail}>
-            Choose a stop to update your search.
+            {detail ?? "Choose a stop to update your search."}
           </Text>
+          {onUseNearby ? (
+            <Pressable
+              disabled={locating}
+              onPress={onUseNearby}
+              style={styles.nearbyLocationOption}
+            >
+              <View style={styles.nearbyLocationIcon}>
+                <MaterialCommunityIcons name="crosshairs-gps" color={green} size={20} />
+              </View>
+              <View style={styles.nearbyLocationCopy}>
+                <Text style={styles.nearbyLocationTitle}>
+                  {locating ? "Finding your nearby stop…" : "Use my current location"}
+                </Text>
+                <Text style={styles.nearbyLocationDetail}>
+                  Find the closest city-bus stop automatically
+                </Text>
+              </View>
+              <MaterialCommunityIcons name="chevron-right" color={green} size={20} />
+            </Pressable>
+          ) : null}
           {locations.map((location) => (
             <Pressable
               key={location}
@@ -984,6 +1285,17 @@ export function TicketModal({
   ticket: Ticket | null;
   onClose: () => void;
 }) {
+  const boarding = ticket?.boardingStatus ?? "not_checked_in";
+  const passState = ticket?.status === "cancelled"
+    ? { label: "CANCELLED", detail: "This ticket is no longer valid for boarding.", icon: "close-circle-outline", tone: "invalid" }
+    : boarding === "boarded"
+      ? { label: "USED · BOARDED", detail: "This journey has been marked as boarded.", icon: "check-decagram", tone: "used" }
+      : boarding === "no_show"
+        ? { label: "MISSED BOARDING", detail: "This ticket can no longer be used for this departure.", icon: "clock-alert-outline", tone: "invalid" }
+        : boarding === "checked_in"
+          ? { label: "CHECKED IN", detail: "Show this QR pass when you board.", icon: "check-circle-outline", tone: "valid" }
+          : { label: "VALID FOR BOARDING", detail: "Show this QR pass when you board.", icon: "shield-check-outline", tone: "valid" };
+  const canScan = passState.tone === "valid";
   const qrValue = ticket
     ? `addisgo://ticket?ref=${encodeURIComponent(ticket.reference)}`
     : "addisgo://ticket";
@@ -997,8 +1309,12 @@ export function TicketModal({
       <View style={styles.modalBackdrop}>
         <ScrollView contentContainerStyle={styles.ticketModalScroll}>
           <View style={styles.ticketModal}>
-            <Text style={styles.receiptLabel}>ADDISGO · YOUR TRAVEL PASS</Text>
+            <Text style={styles.receiptLabel}>SHOLGO · YOUR TRAVEL PASS</Text>
             <Text style={styles.ticketTitle}>{ticket?.route}</Text>
+            <View style={[styles.ticketStateBadge, passState.tone === "used" && styles.ticketStateUsed, passState.tone === "invalid" && styles.ticketStateInvalid]}>
+              <MaterialCommunityIcons color={passState.tone === "invalid" ? "#A63B32" : passState.tone === "used" ? "#335F4A" : green} name={passState.icon as never} size={15} />
+              <Text style={[styles.ticketStateText, passState.tone === "used" && styles.ticketStateTextUsed, passState.tone === "invalid" && styles.ticketStateTextInvalid]}>{passState.label}</Text>
+            </View>
             <View style={styles.ticketLine} />
             <View style={styles.ticketDetails}>
               <View>
@@ -1018,19 +1334,24 @@ export function TicketModal({
                 <Text style={styles.ticketValue}>{ticket?.fare}</Text>
               </View>
             </View>
-            <JourneyTracker route={ticket?.route} />
-            <View style={styles.largeQr}>
-              <QRCode
-                value={qrValue}
-                size={164}
-                color={ink}
-                backgroundColor="white"
-              />
-            </View>
+            <JourneyTracker boardingStatus={boarding} route={ticket?.route} ticketStatus={ticket?.status} />
+            {canScan ? <View style={styles.largeQr}>
+              <QRCode value={qrValue} size={164} color={ink} backgroundColor="white" />
+            </View> : <View style={styles.ticketInactivePass}>
+              <MaterialCommunityIcons color={passState.tone === "invalid" ? "#A63B32" : green} name={passState.icon as never} size={38} />
+              <Text style={styles.ticketInactivePassTitle}>{passState.label}</Text>
+              <Text style={styles.ticketInactivePassText}>{passState.detail}</Text>
+            </View>}
             <Text style={styles.ticketReference}>{ticket?.reference}</Text>
             <Text style={styles.ticketHint}>
-              Scan or show this pass when boarding.
+              {passState.detail}
             </Text>
+            <View style={styles.offlinePassNotice}>
+              <MaterialCommunityIcons name="wifi-off" color={green} size={17} />
+              <Text style={styles.offlinePassNoticeText}>
+                This QR pass stays available on this phone without internet.
+              </Text>
+            </View>
             <Pressable onPress={onClose} style={styles.continueButton}>
               <Text style={styles.continueButtonText}>Done</Text>
             </Pressable>
@@ -1040,7 +1361,7 @@ export function TicketModal({
     </Modal>
   );
 }
-export function JourneyTracker({ route }: { route?: string }) {
+export function JourneyTracker({ boardingStatus, route, ticketStatus }: { boardingStatus?: Ticket["boardingStatus"]; route?: string; ticketStatus?: Ticket["status"] }) {
   const [from, to] = route?.includes("→")
     ? route.split("→").map((place) => place.trim())
     : ["Megenagna", "Mexico Square"];
@@ -1049,7 +1370,7 @@ export function JourneyTracker({ route }: { route?: string }) {
       <View style={styles.trackerHeader}>
         <View>
           <Text style={styles.trackerTitle}>Journey tracking</Text>
-          <Text style={styles.trackerStatus}>● Scheduled</Text>
+          <Text style={styles.trackerStatus}>● {ticketStatus === "cancelled" ? "Cancelled" : boardingStatus === "boarded" ? "Boarded" : boardingStatus === "checked_in" ? "Checked in" : "Ready for boarding"}</Text>
         </View>
         <MaterialCommunityIcons name="crosshairs-gps" color={green} size={23} />
       </View>

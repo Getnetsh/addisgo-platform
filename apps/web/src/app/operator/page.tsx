@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./operator.module.css";
 
 type Trip = {
@@ -12,6 +12,8 @@ type Trip = {
   is_bookable: boolean;
   journey_status?: "scheduled" | "boarding" | "on_route" | "delayed" | "arrived" | "cancelled";
   live_location_label?: string | null;
+  live_latitude?: number | null;
+  live_longitude?: number | null;
   eta_minutes?: number | null;
   progress_percent?: number;
   tracking_updated_at?: string | null;
@@ -62,6 +64,8 @@ type TrackingForm = {
   live_location_label: string;
   eta_minutes: string;
   progress_percent: string;
+  live_latitude: string;
+  live_longitude: string;
 };
 type RefundRequest = {
   id: string;
@@ -105,6 +109,8 @@ const initialTrackingForm: TrackingForm = {
   live_location_label: "",
   eta_minutes: "",
   progress_percent: "0",
+  live_latitude: "",
+  live_longitude: "",
 };
 
 export default function OperatorDashboard() {
@@ -118,7 +124,10 @@ export default function OperatorDashboard() {
   const [saving, setSaving] = useState(false);
   const [publishingAlert, setPublishingAlert] = useState(false);
   const [publishingTracking, setPublishingTracking] = useState(false);
+  const [sharingLiveLocation, setSharingLiveLocation] = useState(false);
   const [trackingForm, setTrackingForm] = useState<TrackingForm>(initialTrackingForm);
+  const locationWatchId = useRef<number | null>(null);
+  const lastLocationPublishAt = useRef(0);
   const [notice, setNotice] = useState("");
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -330,6 +339,12 @@ export default function OperatorDashboard() {
     }
   }, [adding]);
 
+  useEffect(() => () => {
+    if (locationWatchId.current !== null) {
+      navigator.geolocation.clearWatch(locationWatchId.current);
+    }
+  }, []);
+
   function update<K extends keyof Form>(field: K, value: Form[K]) {
     setForm((current) => ({ ...current, [field]: value }));
   }
@@ -361,7 +376,7 @@ export default function OperatorDashboard() {
         throw new Error(body.detail ?? "Could not create the trip.");
       setForm(initialForm);
       setAdding(false);
-      setNotice("Live trip created. It is now available in AddisGo.");
+      setNotice("Live trip created. It is now available in SholGo.");
       await loadTrips();
     } catch (error) {
       setNotice(
@@ -460,6 +475,8 @@ export default function OperatorDashboard() {
           live_location_label: trackingForm.live_location_label.trim() || null,
           eta_minutes: trackingForm.eta_minutes === "" ? null : Number(trackingForm.eta_minutes),
           progress_percent: Number(trackingForm.progress_percent || 0),
+          live_latitude: trackingForm.live_latitude === "" ? null : Number(trackingForm.live_latitude),
+          live_longitude: trackingForm.live_longitude === "" ? null : Number(trackingForm.live_longitude),
         }),
       });
       const body = await response.json();
@@ -471,6 +488,91 @@ export default function OperatorDashboard() {
     } finally {
       setPublishingTracking(false);
     }
+  }
+
+  async function publishAutomaticLocation(latitude: number, longitude: number) {
+    if (!manifestTrip) return;
+    const response = await fetch(`${apiUrl}/operator/trips/${manifestTrip.id}/tracking`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", "X-Operator-Key": key },
+      body: JSON.stringify({
+        journey_status: "on_route",
+        live_location_label: trackingForm.live_location_label.trim() || null,
+        eta_minutes: trackingForm.eta_minutes === "" ? null : Number(trackingForm.eta_minutes),
+        progress_percent: Number(trackingForm.progress_percent || 0),
+        live_latitude: latitude,
+        live_longitude: longitude,
+      }),
+    });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.detail ?? "Could not share the live location.");
+    setTrips((current) => current.map((trip) => trip.id === manifestTrip.id ? { ...trip, ...body } : trip));
+  }
+
+  function stopLiveLocationSharing(message = "Live location sharing stopped.") {
+    if (locationWatchId.current !== null) {
+      navigator.geolocation.clearWatch(locationWatchId.current);
+      locationWatchId.current = null;
+    }
+    lastLocationPublishAt.current = 0;
+    setSharingLiveLocation(false);
+    setNotice(message);
+  }
+
+  function startLiveLocationSharing() {
+    if (!manifestTrip) {
+      setNotice("Choose a live departure before sharing its location.");
+      return;
+    }
+    if (!navigator.geolocation) {
+      setNotice("Device location is not available in this browser.");
+      return;
+    }
+    if (locationWatchId.current !== null) stopLiveLocationSharing("");
+    setNotice("Requesting device location permission…");
+    const watchId = navigator.geolocation.watchPosition(
+      (position) => {
+        const latitude = position.coords.latitude;
+        const longitude = position.coords.longitude;
+        setTrackingForm((current) => ({
+          ...current,
+          journey_status: "on_route",
+          live_latitude: latitude.toFixed(6),
+          live_longitude: longitude.toFixed(6),
+        }));
+        setSharingLiveLocation(true);
+        const now = Date.now();
+        if (now - lastLocationPublishAt.current < 30_000) return;
+        lastLocationPublishAt.current = now;
+        void publishAutomaticLocation(latitude, longitude)
+          .then(() => setNotice("Live location is sharing automatically every 30 seconds."))
+          .catch((error) => {
+            stopLiveLocationSharing(error instanceof Error ? error.message : "Could not share the live location.");
+          });
+      },
+      () => stopLiveLocationSharing("Location permission was not granted. You can still publish a manual update."),
+      { enableHighAccuracy: true, maximumAge: 15_000, timeout: 15_000 },
+    );
+    locationWatchId.current = watchId;
+  }
+
+  function useCurrentOperatorLocation() {
+    if (!navigator.geolocation) {
+      setNotice("Device location is not available in this browser.");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setTrackingForm((current) => ({
+          ...current,
+          live_latitude: position.coords.latitude.toFixed(6),
+          live_longitude: position.coords.longitude.toFixed(6),
+        }));
+        setNotice("Current device location added. Publish the update to share it with ticket holders.");
+      },
+      () => setNotice("We could not read the device location. Enter a location label or coordinates manually."),
+      { enableHighAccuracy: true, maximumAge: 30_000, timeout: 10_000 },
+    );
   }
 
   function downloadOperationsReport() {
@@ -498,12 +600,15 @@ export default function OperatorDashboard() {
   }
 
   function openManifest(trip: Trip) {
+    if (locationWatchId.current !== null) stopLiveLocationSharing("");
     setManifestTripId(trip.id);
     setTrackingForm({
       journey_status: trip.journey_status ?? "boarding",
       live_location_label: trip.live_location_label ?? "",
       eta_minutes: trip.eta_minutes?.toString() ?? "",
       progress_percent: (trip.progress_percent ?? 0).toString(),
+      live_latitude: trip.live_latitude?.toString() ?? "",
+      live_longitude: trip.live_longitude?.toString() ?? "",
     });
     setManifestSearch("");
     setTicketReference("");
@@ -512,6 +617,7 @@ export default function OperatorDashboard() {
   }
 
   function selectManifestTrip(tripId: string) {
+    if (locationWatchId.current !== null) stopLiveLocationSharing("");
     const trip = trips.find((item) => item.id === tripId);
     setManifestTripId(tripId);
     if (!trip) return;
@@ -520,6 +626,8 @@ export default function OperatorDashboard() {
       live_location_label: trip.live_location_label ?? "",
       eta_minutes: trip.eta_minutes?.toString() ?? "",
       progress_percent: (trip.progress_percent ?? 0).toString(),
+      live_latitude: trip.live_latitude?.toString() ?? "",
+      live_longitude: trip.live_longitude?.toString() ?? "",
     });
   }
 
@@ -585,7 +693,7 @@ export default function OperatorDashboard() {
   return (
     <main className={styles.shell}>
       <aside className={styles.sidebar}>
-        <a className={styles.brand} href="/" aria-label="AddisGo home">
+        <a className={styles.brand} href="/" aria-label="SholGo home">
           <span className={styles.brandMark} aria-hidden="true">
             <svg viewBox="0 0 40 32">
               <path d="M7 3h26a4 4 0 0 1 4 4v17h-3a5 5 0 0 1-10 0h-8a5 5 0 0 1-10 0H3V7a4 4 0 0 1 4-4Zm1 4v9h24V7H8Zm1 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm20 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z" />
@@ -692,7 +800,7 @@ export default function OperatorDashboard() {
             </div>
             <div className={styles.operatorProfile}>
               <span className={styles.topbarAvatar}>O</span>
-              <span><strong>Operator Portal</strong><small>AddisGo</small></span>
+              <span><strong>Operator Portal</strong><small>SholGo</small></span>
               <span className={styles.profileChevron} aria-hidden="true">⌄</span>
             </div>
           </div>
@@ -704,7 +812,7 @@ export default function OperatorDashboard() {
               <p className={styles.eyebrow}>LIVE OPERATIONS <span className={styles.heroLiveDot} /></p>
               <h1>Operations Dashboard</h1>
               <p className={styles.heroDescription}>
-                Create live routes and departures for AddisGo riders.
+                Create live routes and departures for SholGo riders.
               </p>
             </div>
           </section>
@@ -905,13 +1013,17 @@ export default function OperatorDashboard() {
                 </select>
                 <input aria-label="Current location" onChange={(event) => setTrackingForm((current) => ({ ...current, live_location_label: event.target.value }))} placeholder="Current stop or landmark" value={trackingForm.live_location_label} />
                 <input aria-label="ETA in minutes" inputMode="numeric" min="0" max="1440" onChange={(event) => setTrackingForm((current) => ({ ...current, eta_minutes: event.target.value }))} placeholder="ETA min" type="number" value={trackingForm.eta_minutes} />
+                <input aria-label="Latitude" inputMode="decimal" max="90" min="-90" onChange={(event) => setTrackingForm((current) => ({ ...current, live_latitude: event.target.value }))} placeholder="Latitude" step="any" type="number" value={trackingForm.live_latitude} />
+                <input aria-label="Longitude" inputMode="decimal" max="180" min="-180" onChange={(event) => setTrackingForm((current) => ({ ...current, live_longitude: event.target.value }))} placeholder="Longitude" step="any" type="number" value={trackingForm.live_longitude} />
+                <button onClick={useCurrentOperatorLocation} type="button">Use device GPS</button>
+                <button className={sharingLiveLocation ? styles.stopLocationShare : styles.startLocationShare} onClick={sharingLiveLocation ? () => stopLiveLocationSharing() : startLiveLocationSharing} type="button">{sharingLiveLocation ? "Stop GPS" : "Auto-share GPS"}</button>
                 <label className={styles.progressInput}>Progress <input aria-label="Journey progress percentage" min="0" max="100" onChange={(event) => setTrackingForm((current) => ({ ...current, progress_percent: event.target.value }))} type="number" value={trackingForm.progress_percent} />%</label>
                 <button disabled={publishingTracking} onClick={() => void publishTrackingUpdate()} type="button">{publishingTracking ? "Publishing…" : "Publish update"}</button>
               </section>
               <div className={styles.ticketValidator}>
                 <div className={styles.validatorCopy}>
                   <span className={styles.validatorIcon} aria-hidden="true">⌁</span>
-                  <div><b>Validate a ticket</b><small>Paste a ticket reference or scan the AddisGo QR code with your device scanner.</small></div>
+                  <div><b>Validate a ticket</b><small>Paste a ticket reference or scan the SholGo QR code with your device scanner.</small></div>
                 </div>
                 <div className={styles.validatorForm}>
                   <input aria-label="Ticket reference" onChange={(event) => { setTicketReference(event.target.value); setTicketCheck(null); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void checkTicketReference(); } }} placeholder="Scan QR or enter ticket reference" value={ticketReference} />
@@ -1051,7 +1163,7 @@ export default function OperatorDashboard() {
           </section>
 
           <footer className={styles.footer}>
-            <span>ADDISGO <i /> OPERATOR CONSOLE</span>
+            <span>SHOLGO <i /> OPERATOR CONSOLE</span>
             <span>Every journey starts here.</span>
           </footer>
         </div>

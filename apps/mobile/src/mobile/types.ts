@@ -9,7 +9,9 @@ export type Trip = {
   operator: string;
   fare: string;
   departure: string;
+  departureAt?: string;
   duration: string;
+  arrivalAt?: string;
   seats: number;
   from?: string;
   to?: string;
@@ -22,11 +24,16 @@ export type Ticket = Trip & {
   seat: string;
   paidAt: string;
   status?: "active" | "cancelled";
+  boardingStatus?: "not_checked_in" | "checked_in" | "boarded" | "no_show";
+  checkedInAt?: string;
+  boardedAt?: string;
 };
 
 export type LiveTripTracking = {
   journeyStatus: "scheduled" | "boarding" | "on_route" | "delayed" | "arrived" | "cancelled";
   locationLabel: string | null;
+  latitude: number | null;
+  longitude: number | null;
   etaMinutes: number | null;
   progressPercent: number;
   updatedAt: string | null;
@@ -41,4 +48,6 @@ export type AppNotification = {
   createdAt: string;
   tone: NotificationTone;
   read: boolean;
+  bookingId?: string;
+  tripId?: string;
 };

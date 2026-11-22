@@ -6,6 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     supabase_url: str = ""
+    public_supabase_url: str = ""
     supabase_service_role_key: str = ""
     allowed_origins: str = "http://localhost:3000,http://localhost:8081"
     operator_access_key: str = ""

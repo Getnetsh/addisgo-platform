@@ -1,121 +1,209 @@
-# AddisGo
+# SholGo
 
-AddisGo is a unified Ethiopian bus-travel platform: a Next.js web experience, an Expo mobile app, shared design data, and a Supabase backend.
+SholGo is an Ethiopian bus-travel platform for finding city and long-distance departures, reserving seats, managing digital tickets, and monitoring live journey updates. It includes a rider website, an Expo mobile app, an operator portal, a FastAPI service, and a local Supabase database.
 
-## Project map
+> The customer-facing brand is **SholGo**. Some package names and historical configuration keys still use `addisgo` while the project is being migrated.
 
-```text
-apps/web       Next.js passenger and operator web experience
-apps/mobile    Expo app for Android and iPhone
-packages/types Shared TypeScript booking and route models
-packages/ui    Shared visual tokens and journey content
-supabase       Database migrations and seed data
-```
+## What the platform includes
 
-## Run AddisGo locally
+- City-bus and long-distance departure search
+- Seat selection, seat holds, multi-passenger booking, and ticket receipts
+- Demo phone sign-in with OTP `1234` for local development
+- Rider profile, photo upload, language preferences, saved routes, support, notifications, and accessibility preferences
+- QR travel passes that remain available on the phone without an internet connection
+- Rider-facing live journey status, ETA, GPS freshness, and boarding status
+- Operator portal for routes, departures, passenger manifests, ticket validation, boarding, service alerts, and live GPS updates
+- Supabase migrations for bookings, seat holds, notifications, boarding, and live trip coordinates
 
-Open separate PowerShell terminals for the services you need.
+## Technology
 
-### 1. Start local Supabase and phone sign-in
+| Area | Technology |
+| --- | --- |
+| Rider website and operator portal | Next.js, TypeScript |
+| Rider mobile app | Expo, React Native, Expo Router |
+| API | FastAPI, Python |
+| Database, auth, storage | Supabase (PostgreSQL) |
+| Local services | Docker and Supabase CLI |
 
-Start Docker Desktop first, then run:
-
-```powershell
-cd D:\Project-bus\addisgo-platform
-npx --yes supabase@latest start
-```
-
-This project uses its own local Supabase ports (`55321` onwards), so it does
-not interfere with another local Supabase project. For the local test account,
-request a code for the configured test phone and enter `1234`. No SMS is sent.
-
-### 2. Start the API
-
-```powershell
-cd D:\Project-bus\addisgo-platform
-python.exe -m uvicorn app.main:app --app-dir apps\api --reload --host 0.0.0.0 --port 8000
-```
-
-Open http://127.0.0.1:8000/docs to check that the API is running.
-
-### 3. Start the mobile app on a phone
-
-Create `apps\mobile\.env` using your computer's active Wi-Fi IP address. The
-included `.env.example` shows the required values. Both the API and local
-Supabase URLs must use that IP address rather than `127.0.0.1` or `localhost`.
-For example:
+## Project structure
 
 ```text
-EXPO_PUBLIC_API_URL=http://YOUR_WIFI_IP:8000/api/v1
-EXPO_PUBLIC_SUPABASE_URL=http://YOUR_WIFI_IP:55321
-EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your_publishable_key
+apps/
+  api/                 FastAPI service
+  mobile/              Expo rider mobile app
+  web/                 Next.js rider website and operator portal
+packages/
+  types/               Shared TypeScript models
+  ui/                  Shared UI tokens and content
+supabase/
+  migrations/          Versioned database changes
+scripts/               Preview-schedule and development utilities
 ```
 
-Then start Expo from the mobile folder:
+## Prerequisites
 
-```powershell
-cd D:\Project-bus\addisgo-platform\apps\mobile
-npx expo start --lan --clear --port 8087
-```
+Install these before running the project:
 
-Keep the API terminal running. After the server starts, install **Expo Go** on
-your phone and scan the newest QR code shown in the terminal. Your phone and
-computer must be on the same Wi-Fi network. Allow Windows Firewall access if
-Windows asks.
+- Node.js 20 or later
+- Python 3.12 or later
+- Docker Desktop
+- Supabase CLI (`npx supabase` is also supported)
+- Expo Go on an Android or iPhone for mobile testing
 
-If the phone stays on the loading screen, stop any older Expo server, rerun the
-command above, and scan the newly displayed QR code in Expo Go. For local phone
-sign-in, request a code for the configured test account and enter `1234`.
+## Quick start
 
-### 4. Start the web app
+Open separate PowerShell terminals for Supabase, the API, the web app, and the mobile app.
 
-```powershell
-cd D:\Project-bus\addisgo-platform
-npm run dev:web
-```
-
-Open http://localhost:3000.
-
-### First-time setup
+### 1. Install project packages
 
 ```powershell
 cd D:\Project-bus\addisgo-platform
 npm install
 ```
 
-### Load current preview schedules into Supabase
+### 2. Start local Supabase
 
-With `apps\api\.env` configured, this safely adds current and next-day preview
-departures to Supabase. It never deletes riders, bookings, or existing routes.
+Start Docker Desktop first, then run:
 
 ```powershell
 cd D:\Project-bus\addisgo-platform
-python.exe scripts\seed_live_preview.py
+npx supabase start
+npx supabase db push
 ```
 
-### Enable server-side seat locking
+The local Supabase stack uses ports beginning at `55321`, keeping it separate from other Supabase projects on the computer.
 
-Seat locking protects a rider's selected seat for five minutes while payment is
-being confirmed. Apply the repository migration to the linked Supabase project:
+### 3. Start the FastAPI service
+
+```powershell
+cd D:\Project-bus\addisgo-platform
+python.exe -m uvicorn app.main:app --app-dir apps\api --reload --host 0.0.0.0 --port 8000
+```
+
+Open [API documentation](http://127.0.0.1:8000/docs) to verify that the API is available.
+
+### 4. Start the web application
+
+```powershell
+cd D:\Project-bus\addisgo-platform
+npm run dev:web
+```
+
+Open these pages:
+
+- Rider website: [http://localhost:3000](http://localhost:3000)
+- Operator portal: [http://localhost:3000/operator](http://localhost:3000/operator)
+
+### 5. Start the mobile application
+
+> Always start Expo from `apps\mobile`. Do **not** run `npx expo start` from the repository root, because Expo will look for a root `App` entry file.
+
+```powershell
+cd D:\Project-bus\addisgo-platform\apps\mobile
+npx expo start --lan --clear --port 8087
+```
+
+Scan the QR code with Expo Go. Your phone and computer must be connected to the same Wi-Fi network.
+
+If Expo Go remains on a loading screen:
+
+1. Stop older Expo sessions with `Ctrl+C`.
+2. Start the command above again from `apps\mobile`.
+3. Scan the newest QR code.
+4. Allow Windows Firewall access if requested.
+
+## Environment configuration
+
+### API
+
+Create `apps\api\.env` from the supplied example and configure the local Supabase URL, service key, and operator access key.
+
+The operator access key is required for the operator portal. It is sent only to the FastAPI service and should never be placed in the web or mobile client.
+
+### Mobile
+
+Create `apps\mobile\.env` from `apps\mobile\.env.example`. For physical-phone testing, use your computer's active Wi-Fi address instead of `localhost`.
+
+```text
+EXPO_PUBLIC_API_URL=http://YOUR_WIFI_IP:8000/api/v1
+EXPO_PUBLIC_SUPABASE_URL=http://YOUR_WIFI_IP:55321
+EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=YOUR_LOCAL_PUBLISHABLE_KEY
+EXPO_PUBLIC_DEMO_OTP=1234
+```
+
+### Web
+
+Create `apps\web\.env.local` from `apps\web\.env.example` and configure the public API and Supabase values required by the Next.js application.
+
+## Demo phone sign-in
+
+Local development uses a safe demo sign-in flow while a production SMS or WhatsApp provider is not connected.
+
+1. Enter the configured local test phone number.
+2. Request a verification code.
+3. Enter `1234`.
+
+No real SMS or WhatsApp message is sent in demo mode. Replace this flow with a verified provider before production launch.
+
+## Operator live tracking
+
+The operator portal supports manual and automatic bus-location updates.
+
+1. Open `/operator` and enter the `OPERATOR_ACCESS_KEY` from `apps\api\.env`.
+2. Open a live departure and select **Auto-share GPS**.
+3. Allow device-location permission.
+4. The portal sends the active trip location approximately every 30 seconds.
+5. Select **Stop GPS** to end sharing.
+
+Only riders holding a ticket for that trip can see its tracking information. The rider app shows journey status, ETA, GPS freshness, last update time, and boarding status.
+
+## Database migrations
+
+Apply all local schema changes with:
 
 ```powershell
 cd D:\Project-bus\addisgo-platform
 npx supabase db push
 ```
 
-The migration is `supabase\migrations\20261105000000_seat_holds.sql`. If the
-Supabase CLI is not linked on this computer, run that file once in the Supabase
-SQL Editor instead.
+Current migrations include the initial schema, seat holds, rider notifications, boarding control, seat-hold expiry, and live-trip GPS coordinates.
 
-### Use the operator portal
+## Preview schedules
 
-Open `http://localhost:3000/operator` after starting the web app. Enter the
-private `OPERATOR_ACCESS_KEY` value from `apps\api\.env` to load and manage
-live Supabase departures. The key is sent only to the local API and is not
-stored in the website.
+With `apps\api\.env` configured, load the current preview schedules safely:
 
-## Connect Supabase later
+```powershell
+cd D:\Project-bus\addisgo-platform
+python.exe scripts\seed_live_preview.py
+```
 
-Copy `apps/web/.env.example` to `apps/web/.env.local`, then add the Supabase URL and publishable key. Apply the SQL files in `supabase/` through the Supabase SQL Editor.
+This adds preview departures without deleting existing riders, bookings, or routes.
 
-Never put the Supabase service-role key in the web or mobile app.
+## Quality checks
+
+Run these before committing changes:
+
+```powershell
+cd D:\Project-bus\addisgo-platform
+npx tsc --noEmit --pretty false -p apps\mobile\tsconfig.json
+npx tsc --noEmit --incremental false --pretty false -p apps\web\tsconfig.json
+python.exe -c "import ast; ast.parse(open(r'apps/api/app/main.py', encoding='utf-8').read()); print('API syntax OK')"
+```
+
+## Security notes
+
+- Never expose `SUPABASE_SERVICE_ROLE_KEY` in the web or mobile app.
+- Keep `.env` files out of version control.
+- Use HTTPS, real OTP delivery, payment-provider verification, and Supabase row-level security before production deployment.
+- The demo OTP `1234` is for local development only and must not be used in production.
+
+## Production readiness roadmap
+
+Before public launch, complete these items:
+
+1. Replace demo OTP with a verified SMS or WhatsApp provider.
+2. Connect Telebirr and approved Ethiopian payment providers using signed payment callbacks.
+3. Deploy Supabase with production row-level security and storage policies.
+4. Add a production map provider and dedicated driver tracking workflow.
+5. Configure push notifications for boarding, delay, cancellation, and arrival events.
+6. Add monitoring, backups, audit logs, and operator-role management.

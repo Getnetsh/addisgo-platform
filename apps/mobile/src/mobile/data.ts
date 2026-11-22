@@ -102,14 +102,15 @@ export const longStops = [
   "Adama",
 ];
 export const destinationImages = {
-  Hawassa: require("../assets/destinations/hawassa.png"),
-  "Bahir Dar": require("../assets/destinations/bahir-dar.png"),
-  "Dire Dawa": require("../assets/destinations/dire-dawa.png"),
+  Hawassa: require("../../assets/destinations/hawassa.png"),
+  "Bahir Dar": require("../../assets/destinations/bahir-dar.png"),
+  "Dire Dawa": require("../../assets/destinations/dire-dawa.png"),
 };
 export const ticketsKey = "@addisgo/tickets";
 export const riderKey = "@addisgo/rider";
 export const notificationsKey = "@addisgo/notifications";
 export const savedPlacesKey = "@addisgo/saved-places";
+export const accessibilitySettingsKey = "@addisgo/accessibility-settings";
 export const notificationSettingsKey = "@addisgo/notification-settings";
 export const emergencyContactKey = "@addisgo/emergency-contact";
 export const languageKey = "@addisgo/language";

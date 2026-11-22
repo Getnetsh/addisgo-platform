@@ -4,7 +4,7 @@ import "./globals.css";
 import { RiderSiteFooter } from "@/components/rider-site-footer";
 
 export const metadata: Metadata = {
-  title: "AddisGo | Bus travel, made simple",
+  title: "SholGo | Bus travel, made simple",
   description:
     "Plan city and long-distance bus journeys across Addis Ababa and Ethiopia.",
 };

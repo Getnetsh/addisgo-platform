@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 import base64
 import binascii
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import logging
 from typing import Annotated
 from urllib.parse import parse_qs, urlparse
@@ -26,8 +26,10 @@ from .schemas import (
     OperatorTicketValidationRequest,
     OperatorServiceAlertCreate,
     OperatorRefundReview,
+    OperatorSupportRequestUpdate,
     SeatHoldCreate,
     SeatHoldResponse,
+    SupportRequestCreate,
 )
 from .security import current_user_id
 from .supabase_client import get_supabase
@@ -166,7 +168,7 @@ def list_bookable_trips() -> list[dict]:
         .table("trips")
         .select(
             "id,departure_at,arrival_at,fare_etb,coach_name,capacity,is_bookable,journey_status,"
-            "live_location_label,eta_minutes,progress_percent,tracking_updated_at,"
+            "live_location_label,live_latitude,live_longitude,eta_minutes,progress_percent,tracking_updated_at,"
             "route:routes(id,service_type,public_code,operator_name,"
             "origin:origin_stop_id(name,city),destination:destination_stop_id(name,city))"
         )
@@ -197,7 +199,8 @@ def list_operator_trips() -> list[dict]:
     """Protected live schedule for the operator portal."""
     supabase = get_supabase()
     base_select = (
-            "id,departure_at,arrival_at,fare_etb,coach_name,capacity,is_bookable,"
+            "id,departure_at,arrival_at,fare_etb,coach_name,capacity,is_bookable,journey_status,"
+            "live_location_label,live_latitude,live_longitude,eta_minutes,progress_percent,tracking_updated_at,"
             "route:routes(id,service_type,public_code,operator_name,"
             "origin:origin_stop_id(name,city),destination:destination_stop_id(name,city)),"
         )
@@ -349,7 +352,7 @@ def update_operator_trip_tracking(trip_id: str, payload: OperatorTripTrackingUpd
     supabase = get_supabase()
     trip = (
         supabase.table("trips")
-        .select("id")
+        .select("id,journey_status")
         .eq("id", trip_id)
         .maybe_single()
         .execute()
@@ -372,10 +375,17 @@ def update_operator_trip_tracking(trip_id: str, payload: OperatorTripTrackingUpd
             .data
         )
         recipients = list({row["passenger_id"] for row in rider_ids if row.get("passenger_id")})
-        if recipients:
-            title = "Journey update"
+        status_changed = trip.get("journey_status") != payload.journey_status
+        important_statuses = {"boarding", "on_route", "delayed", "cancelled", "arrived"}
+        if recipients and status_changed and payload.journey_status in important_statuses:
             location = payload.live_location_label or "the route"
-            body = f"Your bus is {payload.journey_status.replace('_', ' ')} near {location}."
+            title, body = {
+                "boarding": ("Boarding is open", f"Your bus is ready for boarding near {location}."),
+                "on_route": ("Your journey has started", f"Your bus has departed and is now on route near {location}."),
+                "delayed": ("Journey delayed", f"Your bus is delayed. The latest update is near {location}."),
+                "cancelled": ("Journey cancelled", "This departure has been cancelled. Open My Trips for your ticket options."),
+                "arrived": ("Journey arrived", "Your bus has arrived at its destination."),
+            }[payload.journey_status]
             supabase.table("notifications").insert([
                 {"audience": "rider", "recipient_id": rider_id, "kind": "trip_update", "title": title, "body": body, "trip_id": trip_id}
                 for rider_id in recipients
@@ -515,6 +525,74 @@ def mark_rider_notification(notification_id: str, user_id: Annotated[str, Depend
     return mark_rider_notification_read(notification_id, user_id)
 
 
+@app.get("/api/v1/support-requests/me")
+def my_support_requests(user_id: Annotated[str, Depends(current_user_id)]) -> list[dict]:
+    return (
+        get_supabase()
+        .table("support_requests")
+        .select("id,category,message,status,operator_note,created_at,updated_at")
+        .eq("rider_id", user_id)
+        .order("created_at", desc=True)
+        .execute()
+        .data
+    )
+
+
+@app.post("/api/v1/support-requests", status_code=status.HTTP_201_CREATED)
+def create_support_request(
+    payload: SupportRequestCreate,
+    user_id: Annotated[str, Depends(current_user_id)],
+) -> dict:
+    created = (
+        get_supabase()
+        .table("support_requests")
+        .insert({
+            "rider_id": user_id,
+            "booking_id": payload.booking_id,
+            "category": payload.category,
+            "message": payload.message.strip(),
+        })
+        .execute()
+        .data
+    )
+    if not created:
+        raise HTTPException(status_code=500, detail="Your support request could not be sent.")
+    return created[0]
+
+
+@app.get("/api/v1/operator/support-requests", dependencies=[Depends(require_operator_key)])
+def list_operator_support_requests() -> list[dict]:
+    return (
+        get_supabase()
+        .table("support_requests")
+        .select("id,category,message,status,operator_note,created_at,booking:bookings(booking_reference,passenger_name)")
+        .order("created_at", desc=True)
+        .execute()
+        .data
+    )
+
+
+@app.patch(
+    "/api/v1/operator/support-requests/{support_request_id}",
+    dependencies=[Depends(require_operator_key)],
+)
+def update_operator_support_request(
+    support_request_id: str,
+    payload: OperatorSupportRequestUpdate,
+) -> dict:
+    updated = (
+        get_supabase()
+        .table("support_requests")
+        .update({"status": payload.status, "operator_note": payload.operator_note, "updated_at": datetime.now(timezone.utc).isoformat()})
+        .eq("id", support_request_id)
+        .execute()
+        .data
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="This support request was not found.")
+    return updated[0]
+
+
 @app.post("/api/v1/bookings", response_model=BookingResponse, status_code=status.HTTP_201_CREATED)
 def create_booking(payload: BookingCreate, user_id: Annotated[str, Depends(current_user_id)]) -> BookingResponse:
     """Create a Supabase-backed rider booking."""
@@ -600,8 +678,8 @@ def my_bookings(user_id: Annotated[str, Depends(current_user_id)]) -> list[dict]
         get_supabase()
         .table("bookings")
         .select(
-            "id,booking_reference,trip_id,seat_number,total_amount,status,boarding_status,created_at,"
-            "trips(departure_at,arrival_at,coach_name,journey_status,live_location_label,"
+            "id,booking_reference,trip_id,seat_number,total_amount,status,boarding_status,checked_in_at,boarded_at,created_at,"
+            "trips(departure_at,arrival_at,coach_name,journey_status,live_location_label,live_latitude,live_longitude,"
             "eta_minutes,progress_percent,tracking_updated_at,routes(origin,destination))"
         )
         .eq("passenger_id", user_id)
@@ -621,7 +699,7 @@ def my_booking_tracking(
         .table("bookings")
         .select(
             "id,booking_reference,status,boarding_status,"
-            "trip:trips(id,journey_status,live_location_label,eta_minutes,progress_percent,"
+            "trip:trips(id,journey_status,live_location_label,live_latitude,live_longitude,eta_minutes,progress_percent,"
             "tracking_updated_at,routes(origin,destination))"
         )
         .eq("id", booking_id)
@@ -643,7 +721,7 @@ def cancel_my_booking(
     booking = (
         get_supabase()
         .table("bookings")
-        .select("id,status")
+        .select("id,status,trip:trips(departure_at)")
         .eq("id", booking_id)
         .eq("passenger_id", user_id)
         .maybe_single()
@@ -654,6 +732,15 @@ def cancel_my_booking(
         raise HTTPException(status_code=404, detail="This booking was not found.")
     if booking["status"] == "cancelled":
         return booking
+    departure_at = (booking.get("trip") or {}).get("departure_at")
+    if departure_at:
+        departure = datetime.fromisoformat(departure_at.replace("Z", "+00:00"))
+        cutoff = datetime.now(timezone.utc) + timedelta(hours=2)
+        if departure <= cutoff:
+            raise HTTPException(
+                status_code=409,
+                detail="Cancellations close 2 hours before departure.",
+            )
     updated = (
         get_supabase()
         .table("bookings")
@@ -822,7 +909,10 @@ def profile_with_avatar_url(profile: dict) -> dict:
         return profile
     try:
         signed = get_supabase().storage.from_("rider-avatars").create_signed_url(avatar_path, 3600)
-        profile["avatar_url"] = signed.get("signedURL") or signed.get("signedUrl")
+        signed_url = signed.get("signedURL") or signed.get("signedUrl")
+        if signed_url and settings.public_supabase_url and settings.supabase_url:
+            signed_url = signed_url.replace(settings.supabase_url.rstrip("/"), settings.public_supabase_url.rstrip("/"), 1)
+        profile["avatar_url"] = signed_url
     except Exception:
         logger.warning("Could not create private avatar URL for rider profile.")
     return profile
