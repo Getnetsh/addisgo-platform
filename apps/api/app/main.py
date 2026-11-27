@@ -40,6 +40,7 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    settings.validate_runtime_configuration()
     yield
 
 
@@ -178,7 +179,22 @@ def mark_rider_notification_read(notification_id: str, user_id: str) -> dict:
 
 @app.get("/api/v1/health")
 def health() -> dict[str, str]:
+    """Liveness probe: the API process is running."""
     return {"status": "ok", "service": "addisgo-api"}
+
+
+@app.get("/api/v1/ready")
+def readiness() -> dict[str, str]:
+    """Readiness probe: the API can reach its required Supabase database."""
+    try:
+        get_supabase().table("trips").select("id").limit(1).execute()
+    except Exception as exc:
+        logger.warning("Readiness check failed for the Supabase database dependency.")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="A required service is not ready.",
+        ) from exc
+    return {"status": "ready"}
 
 
 @app.get("/api/v1/trips")

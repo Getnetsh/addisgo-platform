@@ -293,7 +293,8 @@ Before production payments and multi-operator onboarding, add reviewed migration
 
 | Method and path | Auth | Purpose | Important behavior / concern |
 |---|---|---|---|
-| `GET /api/v1/health` | Public | API liveness. | Does not prove Supabase/database readiness. Add separate readiness probe. |
+| `GET /api/v1/health` | Public | API liveness. | Confirms only that the API process responds; does not prove database readiness. |
+| `GET /api/v1/ready` | Public | Check required Supabase `trips` table connectivity. | Returns 503 if the dependency is unavailable; expose through deployment readiness checks. |
 | `GET /api/v1/trips` | Public | List bookable trip catalog and related route/stop/tracking fields. | Select list includes exact fields; narrow public projection and tracking policy before production. |
 | `GET /api/v1/service-alerts` | Public | List active notices, up to 50. | Active-only DB policy; expiry/target audience still needed. |
 | `GET /api/v1/operator/trips` | Shared operator key | Operator trips and nested booking manifest, latest 50. | Includes passenger name/phone; require per-operator/trip scope, pagination, and audit read events if policy requires. |
@@ -1088,7 +1089,8 @@ Keep the authoritative environment example files aligned with this table. These 
 | `PUBLIC_SUPABASE_URL` | API | Public proxy address | HTTPS; same approved project proxy. |
 | `SUPABASE_SERVICE_ROLE_KEY` | API | Secret / privileged | Required only server-side; fail if exposed in `NEXT_PUBLIC_` / `EXPO_PUBLIC_`. |
 | `ALLOWED_ORIGINS` | API | Public config | Exact comma-separated origins; no wildcard with credentials. |
-| `OPERATOR_ACCESS_KEY` | API current only | Secret | Development only; production startup should reject until removed. |
+| `APP_ENV` | API | Public config | `development` by default; `production` enables strict startup validation. |
+| `OPERATOR_ACCESS_KEY` | API current only | Secret | Local development only; production startup rejects any configured shared key. Individual staff auth is still required before operator routes can be enabled in production. |
 | `NEXT_PUBLIC_API_URL` | Web | Public config | HTTPS production API root; no trailing path mismatch. |
 | `NEXT_PUBLIC_SUPABASE_URL` | Web | Public config | Expected Supabase project. |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Web | Public key | RLS required; never service role. |

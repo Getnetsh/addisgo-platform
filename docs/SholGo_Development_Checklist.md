@@ -4,7 +4,7 @@
 
 **Source:** [SholGo Technical Design Document](SholGo_Technical_Design_Document.md), especially the prioritized implementation backlog and release gates.
 
-**Progress snapshot:** Reviewed against the repository on 27 November 2026. Statuses below reflect implementation evidence only: **14 items are In progress**, **7 are Open**, and **0 are Accepted or Closed**. Items with partial code are **In progress**; the remaining items are **Open**. No item is marked **Accepted** or **Closed** because required acceptance evidence, independent approvals, and closure records are not present. Confirm the current branch and TDD revision before each planning cycle.
+**Progress snapshot:** Reviewed against the repository on 27 November 2026. Statuses below reflect implementation evidence only: **15 items are In progress**, **6 are Open**, and **0 are Accepted or Closed**. Items with partial code are **In progress**; the remaining items are **Open**. No item is marked **Accepted** or **Closed** because required acceptance evidence, independent approvals, and closure records are not present. Confirm the current branch and TDD revision before each planning cycle.
 
 ## How to use this checklist
 
@@ -51,7 +51,7 @@ Use ISO date format (`YYYY-MM-DD`) and the project-approved timezone or UTC cons
 - **Evidence required:** Role/action matrix; allow/deny test results for each role and unrelated operator; revocation test; security review; audit samples with actor identity; secret scan showing no shared credential in client build.
 - **Required acceptance:** Independent security reviewer and operator/product owner.
 - **Status:** In progress
-- **Repository evidence (2026-11-27):** apps/api/app/main.py and supabase/migrations/20261127000000_operator_audit_log.sql. Operator routes still use the shared X-Operator-Key. An append-only audit log now records selected operator changes, but per-staff identity, role scope, revocation, and actor attribution are still missing.
+- **Repository evidence (2026-11-27):** apps/api/app/main.py, apps/api/app/config.py, and supabase/migrations/20261127000000_operator_audit_log.sql. Local operator routes still use the shared X-Operator-Key, and selected changes write to an append-only audit log. Production startup now rejects any configured shared key, so operator routes cannot be enabled there until per-staff identity, role scope, revocation, and actor attribution are implemented.
 - **Linked issue / PR / release:** TBD
 - **Accepted by (name / role):** —  **Acceptance date (YYYY-MM-DD):** —
 - **Closed by (name / role):** —  **Closed date (YYYY-MM-DD):** —
@@ -128,7 +128,7 @@ Use ISO date format (`YYYY-MM-DD`) and the project-approved timezone or UTC cons
 - **Evidence required:** Route and mutation inventory; code review; web/mobile end-to-end parity results; production build and bundle inspection for secret/demo paths.
 - **Required acceptance:** Independent engineering reviewer and product owner.
 - **Status:** In progress
-- **Repository evidence (2026-11-27):** apps/api/app/main.py, apps/web/src/components/booking-experience.tsx, and apps/mobile/src/mobile/api.ts. A trusted booking API is used by rider clients. The web app still contains demo routes/state and the ticket tree contains a nested duplicate app; the full route/mutation inventory and production parity evidence remain.
+- **Repository evidence (2026-11-27):** apps/api/app/main.py, apps/web/src/components/booking-experience.tsx, and apps/mobile/src/mobile/api.ts. A trusted booking API is used by rider clients; the unused nested duplicate route tree has been removed. The web app still contains demo routes/state, and the full route/mutation inventory and production parity evidence remain.
 - **Linked issue / PR / release:** TBD
 - **Accepted by (name / role):** —  **Acceptance date (YYYY-MM-DD):** —
 - **Closed by (name / role):** —  **Closed date (YYYY-MM-DD):** —
@@ -154,7 +154,7 @@ Use ISO date format (`YYYY-MM-DD`) and the project-approved timezone or UTC cons
 - **Evidence required:** Environment inventory; infrastructure/deployment record; secret scan; redaction check; staging rehearsal; alert test; encrypted backup and successful restore certificate; incident rota.
 - **Required acceptance:** Engineering owner, security owner, and operations lead.
 - **Status:** In progress
-- **Repository evidence (2026-11-27):** apps/api/app/config.py, apps/api/.env.example, and /api/v1/health in apps/api/app/main.py. Server-side environment configuration and a health endpoint exist. Hosting, production secret controls, readiness/alert ownership, backup/restore rehearsal, and on-call evidence remain.
+- **Repository evidence (2026-11-27):** apps/api/app/config.py, apps/api/.env.example, apps/api/README.md, and /api/v1/health plus /api/v1/ready in apps/api/app/main.py. Startup now rejects non-HTTPS Supabase URLs, missing service credentials, configured shared operator keys, and insecure CORS origins; readiness checks the trips database dependency. Hosting, production secret delivery, alert ownership, backup/restore rehearsal, and on-call evidence remain.
 - **Linked issue / PR / release:** TBD
 - **Accepted by (name / role):** —  **Acceptance date (YYYY-MM-DD):** —
 - **Closed by (name / role):** —  **Closed date (YYYY-MM-DD):** —
@@ -258,7 +258,8 @@ Use ISO date format (`YYYY-MM-DD`) and the project-approved timezone or UTC cons
 - **Acceptance criteria:** Reachable routes and ownership are documented; duplicate implementation is removed or intentionally archived; public SholGo naming is consistent where safe; existing published package/bundle identifiers remain stable unless a new listing is intended.
 - **Evidence required:** Build route inventory; import/deep-link checks; web/mobile production builds; brand approval; migration decision for identifiers and store metadata.
 - **Required acceptance:** Independent technical reviewer and product/brand owner.
-- **Status:** Open
+- **Status:** In progress
+- **Repository evidence (2026-11-27):** The unused nested legacy app under `apps/web/src/app/ticket/src/` has been removed after confirming no imports or references from the active app. The active mobile identifiers (`addisgo` scheme/slug and `com.addisgo.rider` bundle/package) remain unchanged pending an approved migration decision; route/deep-link inventory, production build evidence, and brand approval remain.
 - **Linked issue / PR / release:** TBD
 - **Accepted by (name / role):** —  **Acceptance date (YYYY-MM-DD):** —
 - **Closed by (name / role):** —  **Closed date (YYYY-MM-DD):** —

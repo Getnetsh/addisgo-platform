@@ -1,10 +1,12 @@
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlparse
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    app_env: str = "development"
     supabase_url: str = ""
     public_supabase_url: str = ""
     supabase_service_role_key: str = ""
@@ -24,6 +26,40 @@ class Settings(BaseSettings):
     @property
     def origins(self) -> list[str]:
         return [origin.strip() for origin in self.allowed_origins.split(",") if origin.strip()]
+
+    def validate_runtime_configuration(self) -> None:
+        """Reject unsafe placeholders and local-only settings in production."""
+        if self.app_env.strip().lower() != "production":
+            return
+
+        problems: list[str] = []
+        supabase = urlparse(self.supabase_url)
+        if supabase.scheme != "https" or not supabase.netloc:
+            problems.append("SUPABASE_URL must be an HTTPS URL")
+        if not self.supabase_service_role_key or self.supabase_service_role_key.lower().startswith("replace-"):
+            problems.append("SUPABASE_SERVICE_ROLE_KEY must be configured")
+        if self.operator_access_key:
+            problems.append("OPERATOR_ACCESS_KEY is a shared credential and must be unset in production")
+
+        def is_secure_origin(origin: str) -> bool:
+            parsed = urlparse(origin)
+            return (
+                parsed.scheme == "https"
+                and bool(parsed.hostname)
+                and "*" not in parsed.hostname
+                and parsed.hostname not in {"localhost", "127.0.0.1", "::1"}
+                and parsed.path in {"", "/"}
+                and not parsed.username
+                and not parsed.password
+                and not parsed.query
+                and not parsed.fragment
+            )
+
+        if not self.origins or any(not is_secure_origin(origin) for origin in self.origins):
+            problems.append("ALLOWED_ORIGINS must contain only approved HTTPS origins")
+
+        if problems:
+            raise ValueError("Unsafe production configuration: " + "; ".join(problems))
 
 
 @lru_cache
