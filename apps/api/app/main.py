@@ -183,11 +183,13 @@ def health() -> dict[str, str]:
 
 @app.get("/api/v1/ready")
 def readiness() -> dict[str, str]:
-    """Readiness probe: the API can reach its required Supabase database."""
+    """Check database connectivity and schema required by the API and boarding guard."""
     try:
-        get_supabase().table("trips").select("id").limit(1).execute()
+        supabase = get_supabase()
+        supabase.table("trips").select("id").limit(1).execute()
+        supabase.table("bookings").select("payment_status").limit(1).execute()
     except Exception as exc:
-        logger.warning("Readiness check failed for the Supabase database dependency.")
+        logger.warning("Readiness check failed for a required Supabase table or column.")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="A required service is not ready.",

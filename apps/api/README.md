@@ -22,7 +22,7 @@ Set `APP_ENV=development` explicitly for local work. The default environment is 
 Before enabling the operator boarding workflow, apply `20261127000002_payment_gated_boarding_state.sql`. Existing bookings receive `payment_status=unverified`; ticket validation and boarding updates fail closed unless a confirmed booking has `payment_status=succeeded`. Boarding updates allow only check-in, then boarded; no-show is accepted only at or after scheduled departure as a provisional rule pending operator policy approval. Reset/correction requires a future supervisor workflow.
 
 - `GET /api/v1/health` is a liveness probe and confirms only that the API process responds.
-- `GET /api/v1/ready` checks access to the required Supabase `trips` table and returns `503` when the database is unavailable.
+- `GET /api/v1/ready` checks the Supabase `trips` table and the `bookings.payment_status` column required by payment-gated boarding. It returns `503` when the database or required schema is unavailable.
 
 These checks do not replace production deployment, monitoring, backup/restore, or access-review evidence.
 

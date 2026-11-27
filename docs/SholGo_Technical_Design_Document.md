@@ -294,7 +294,7 @@ Before production payments and multi-operator onboarding, add reviewed migration
 | Method and path | Auth | Purpose | Important behavior / concern |
 |---|---|---|---|
 | `GET /api/v1/health` | Public | API liveness. | Confirms only that the API process responds; does not prove database readiness. |
-| `GET /api/v1/ready` | Public | Check required Supabase `trips` table connectivity. | Returns 503 if the dependency is unavailable; expose through deployment readiness checks. |
+| `GET /api/v1/ready` | Public | Check Supabase `trips` connectivity and the `bookings.payment_status` column required by boarding. | Returns 503 if database connectivity or required schema is unavailable; expose through deployment readiness checks. |
 | `GET /api/v1/trips` | Public | List bookable trip catalog and related route/stop fields. | Allowlisted schedule only; live tracking fields are served only through owner-checked booking tracking. |
 | `GET /api/v1/service-alerts` | Public | List active notices, up to 50. | Active-only DB policy; expiry/target audience still needed. |
 | `GET /api/v1/operator/trips` | Shared operator key | Operator trips and nested booking manifest, latest 50. | Includes passenger name/phone; require per-operator/trip scope, pagination, and audit read events if policy requires. |
