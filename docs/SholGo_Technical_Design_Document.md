@@ -47,7 +47,9 @@ status: "Current-state and target-state design; production launch blocked by P0 
 19. Maintenance and change management
 20. Prioritized implementation backlog and release gates
 21. Architecture decisions and open decisions
-- Appendices: environment catalogue, current API inventory, state tables, operational checklists, glossary
+- Appendix D: release checklist
+- Appendix E: glossary
+- Appendix F: development checklist, acceptance and closure record
 
 # System purpose and engineering principles
 
@@ -866,6 +868,32 @@ No automated product test suite is described as established in README. Build tes
 
 A feature is done only when its BRD requirement ID is in the ticket; API schema, UI, database and access-control changes agree; migrations and rollback strategy are documented; tests cover success, denial, error, retry and concurrent behavior as relevant; telemetry and support instructions exist; accessible/localized strings are reviewed; user data and retention implications are approved; and deployment evidence is attached.
 
+## Development checklist and closeout control
+
+Use [`SholGo_Development_Checklist.md`](SholGo_Development_Checklist.md) as the working register for the backlog in this document. Each checklist item has a unique ID, an accountable role, acceptance criteria, required evidence, status, acceptance record, and closure record. Create or link one issue per item; keep the issue as the day-to-day source for discussion and evidence, then update the register when its status changes.
+
+### Status meanings
+
+| Status | Meaning |
+|---|---|
+| Open | Work has not started or has no active owner. |
+| In progress | An owner is implementing or resolving the item. |
+| Blocked | Work cannot proceed; the blocker and decision owner are recorded in the linked issue. |
+| Ready for acceptance | Implementation is complete and evidence is attached; acceptance review is pending. |
+| Accepted | The required reviewer(s) verified the acceptance criteria and recorded their name and date. |
+| Closed | The accepted change is merged into the approved branch and the item's required release/deployment evidence is recorded. A development-only item may close after merge if no deployment is required. |
+| Reopened | A regression, missing evidence, or failed follow-up invalidated prior acceptance or closure. Preserve the earlier decision and record the reason. |
+
+### Who accepts and closes an item
+
+1. **Implementing owner** completes the work, links the BRD requirement and TDD section, attaches evidence, and moves the item to `Ready for acceptance`. The author does not approve their own change.
+2. **Independent technical reviewer** accepts engineering, security, data, and test criteria. **Product/business owner** also accepts rider/operator behavior and business rules. **Operations, finance, security/privacy, or counsel** accepts the criteria assigned to that function. Record each required person's full name/role and acceptance date; an approval comment or review link is evidence.
+3. **Issue assignee or designated workstream lead** marks the item `Closed` only after required acceptance is recorded, the change is merged, and the applicable evidence is present (for example CI result, migration review, staging UAT, release SHA, restore record, or provider reconciliation). Record the closer's full name/role and closure date, plus the linked issue/PR/release record.
+4. **Release manager** may close a release gate only after all required checklist items are closed and the release checklist in Appendix D is signed. A checklist checkbox means `Closed`, not merely implemented or accepted.
+5. If the work regresses or evidence is invalidated, the **issue assignee** reopens it, records who reopened it and when, explains why, and preserves the previous acceptance/closure history.
+
+Use ISO dates (`YYYY-MM-DD`) and the project-approved timezone or UTC consistently. The linked GitHub issue's `closed_by` and `closed_at` are the system record; mirror those values in the checklist so a downloaded copy remains auditable. Never backdate a closure or fill a name/date on behalf of another reviewer.
+
 # Observability support and incident response
 
 ## Telemetry baseline
@@ -1148,3 +1176,7 @@ Before adding a table, view, storage bucket, RPC or API response, answer:
 | Pilot | Controlled, limited operating deployment with explicit participants, support, scope and exit criteria. |
 | Current | Directly evidenced in checked-in repository; not necessarily deployed or production-verified. |
 | Target | Required design or control for a future controlled production pilot. |
+
+# Appendix F. Development checklist and closure record
+
+The detailed implementation register is maintained in [`SholGo_Development_Checklist.md`](SholGo_Development_Checklist.md). It maps the P0/P1/P2 work in the engineering backlog to acceptance evidence and contains blank ownership, acceptance, and closure fields. Items are intentionally open until evidence is reviewed and the responsible people record their decisions. Apply the status definitions and closeout controls in “Development checklist and closeout control” above.
