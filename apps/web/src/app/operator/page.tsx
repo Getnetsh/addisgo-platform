@@ -81,6 +81,16 @@ type RefundRequest = {
     trip?: { departure_at?: string; routes?: { public_code?: string } };
   };
 };
+type AuditEntry = {
+  id: number;
+  actor_type: string;
+  actor_id: string | null;
+  action: string;
+  resource_type: string;
+  resource_id: string | null;
+  metadata: Record<string, string | number | boolean | null>;
+  created_at: string;
+};
 
 const apiUrl =
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
@@ -142,6 +152,9 @@ export default function OperatorDashboard() {
   const [refundRequests, setRefundRequests] = useState<RefundRequest[]>([]);
   const [refundNotes, setRefundNotes] = useState<Record<string, string>>({});
   const [reviewingRefund, setReviewingRefund] = useState<string | null>(null);
+  const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState("");
   const bookedSeats = trips.reduce(
     (total, trip) =>
       total +
@@ -275,6 +288,7 @@ export default function OperatorDashboard() {
         throw new Error(body.detail ?? "Could not load live trips.");
       setTrips(body as Trip[]);
       void loadRefundRequests(operatorKey);
+      void loadAuditLog(operatorKey);
       window.sessionStorage.setItem("addisgo-operator-key", operatorKey);
       setLastUpdated(new Date());
     } catch (error) {
@@ -284,6 +298,24 @@ export default function OperatorDashboard() {
       );
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function loadAuditLog(operatorKey = key) {
+    if (!operatorKey) return;
+    setAuditLoading(true);
+    setAuditError("");
+    try {
+      const response = await fetch(`${apiUrl}/operator/audit-log`, {
+        headers: { "X-Operator-Key": operatorKey },
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail ?? "Could not load the audit log.");
+      setAuditEntries(body as AuditEntry[]);
+    } catch (error) {
+      setAuditError(error instanceof Error ? error.message : "Could not load the audit log.");
+    } finally {
+      setAuditLoading(false);
     }
   }
 
@@ -312,12 +344,17 @@ export default function OperatorDashboard() {
       const body = await response.json();
       if (!response.ok) throw new Error(body.detail ?? "Could not update refund request.");
       setRefundRequests((current) => current.map((item) => item.id === request.id ? body as RefundRequest : item));
+      void loadAuditLog();
       setNotice(status === "approved" ? "Refund request approved for provider settlement." : status === "rejected" ? "Refund request rejected." : "Refund request is being reviewed.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not update refund request.");
     } finally {
       setReviewingRefund(null);
     }
+  }
+
+  function auditActionLabel(action: string) {
+    return action.split(".").map((part) => part.replaceAll("_", " ")).join(" · ");
   }
 
   useEffect(() => {
@@ -409,6 +446,7 @@ export default function OperatorDashboard() {
       setAlertForm(initialAlertForm);
       setAlerting(false);
       setNotice("Service update published. Riders can now see it on Service status.");
+      void loadAuditLog();
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not publish the service update.");
     } finally {
@@ -429,6 +467,7 @@ export default function OperatorDashboard() {
       if (!response.ok) throw new Error(body.detail ?? "Could not update this departure.");
       setTrips((current) => current.map((item) => item.id === trip.id ? { ...item, is_bookable: body.is_bookable } : item));
       setNotice(body.is_bookable ? "Departure reopened for rider bookings." : "Departure paused. Existing bookings were preserved.");
+      void loadAuditLog();
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not update this departure.");
     } finally {
@@ -455,6 +494,7 @@ export default function OperatorDashboard() {
         setTicketCheck({ tone: "valid", message: "Passenger boarded. This ticket is now marked as used.", bookingId });
       }
       setNotice(boardingStatus === "boarded" ? "Passenger boarded successfully." : boardingStatus === "checked_in" ? "Passenger checked in and ready to board." : boardingStatus === "no_show" ? "Passenger marked as a no-show." : "Passenger boarding status reset.");
+      void loadAuditLog();
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not update this passenger.");
     } finally {
@@ -483,6 +523,7 @@ export default function OperatorDashboard() {
       if (!response.ok) throw new Error(body.detail ?? "Could not publish this journey update.");
       setTrips((current) => current.map((trip) => trip.id === manifestTrip.id ? { ...trip, ...body } : trip));
       setNotice("Live journey update published. Ticket holders can now see it in My Trips.");
+      void loadAuditLog();
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not publish this journey update.");
     } finally {
@@ -727,6 +768,9 @@ export default function OperatorDashboard() {
           </button>
           <button className={styles.navItem} onClick={() => goTo("refunds")} type="button">
             <span aria-hidden="true">↶</span> Refund reviews
+          </button>
+          <button className={styles.navItem} onClick={() => { goTo("audit-log"); void loadAuditLog(); }} type="button">
+            <span aria-hidden="true">▤</span> Audit log
           </button>
           <button className={styles.navItem} onClick={() => goTo("reports")} type="button">
             <span aria-hidden="true">▥</span> Route reports
@@ -1072,6 +1116,26 @@ export default function OperatorDashboard() {
                 </> : <p className={styles.refundReviewNote}>{request.review_note || "No review note added."}</p>}
               </article>
             ))}</div> : <div className={styles.refundEmpty}><span>↶</span><h3>No refund requests</h3><p>New rider cancellation requests will appear here.</p></div>}
+          </section>
+
+          <section className={styles.auditSection} id="audit-log" aria-labelledby="audit-title">
+            <div className={styles.auditHeader}>
+              <div><p className={styles.eyebrow}>OPERATIONS HISTORY</p><h2 id="audit-title">Audit log</h2><p>Recent changes to trips, service updates, boarding, support, refunds, and the operator inbox.</p></div>
+              <button className={styles.auditRefresh} disabled={auditLoading} onClick={() => void loadAuditLog()} type="button">{auditLoading ? "Loading…" : "↻ Refresh"}</button>
+            </div>
+            {auditError ? <div className={styles.auditState} role="alert"><strong>Audit log unavailable</strong><span>{auditError}</span><small>Check the operator key and confirm the audit-log migration has been applied.</small></div>
+              : auditLoading && !auditEntries.length ? <div className={styles.auditState} role="status">Loading recent activity…</div>
+                : auditEntries.length ? <div className={styles.auditTableWrap}><table className={styles.auditTable}>
+                  <thead><tr><th>WHEN</th><th>CHANGE</th><th>RECORD</th><th>DETAILS</th><th>ACTOR</th></tr></thead>
+                  <tbody>{auditEntries.map((entry) => <tr key={entry.id}>
+                    <td><time dateTime={entry.created_at}>{new Date(entry.created_at).toLocaleString([], { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}</time></td>
+                    <td><strong>{auditActionLabel(entry.action)}</strong></td>
+                    <td><span className={styles.auditResource}>{entry.resource_type.replaceAll("_", " ")}</span><code>{entry.resource_id ? `${entry.resource_id.slice(0, 8)}…` : "—"}</code></td>
+                    <td>{Object.entries(entry.metadata ?? {}).length ? Object.entries(entry.metadata).map(([name, value]) => <span className={styles.auditDetail} key={name}><b>{name.replaceAll("_", " ")}</b> {String(value ?? "—").replaceAll("_", " ")}</span>) : <span className={styles.auditMuted}>No extra details</span>}</td>
+                    <td>{entry.actor_id ?? entry.actor_type}</td>
+                  </tr>)}</tbody>
+                </table></div>
+                : <div className={styles.auditState}><strong>No operator changes yet</strong><span>Changes will appear here after an operator updates the system.</span></div>}
           </section>
 
           <section className={styles.fleetSection} id="fleet">

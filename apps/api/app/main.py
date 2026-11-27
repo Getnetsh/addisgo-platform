@@ -64,6 +64,27 @@ def require_operator_key(x_operator_key: Annotated[str | None, Header()] = None)
         raise HTTPException(status_code=401, detail="Operator access is required.")
 
 
+def record_operator_action(
+    *,
+    action: str,
+    resource_type: str,
+    resource_id: str | None,
+    metadata: dict | None = None,
+) -> None:
+    """Append a minimal audit record after a successful operator mutation."""
+    try:
+        get_supabase().table("operator_audit_log").insert({
+            "action": action,
+            "resource_type": resource_type,
+            "resource_id": resource_id,
+            "metadata": metadata or {},
+        }).execute()
+    except Exception:
+        # Keep the primary operation available during rollout, while making a
+        # missing audit write visible to API logs for operators to investigate.
+        logger.exception("Could not record operator action %s on %s.", action, resource_type)
+
+
 def maybe_data(response: object) -> dict | None:
     """Return an optional single-row result across supported Supabase client versions."""
     return getattr(response, "data", None) if response is not None else None
@@ -274,7 +295,26 @@ def mark_operator_notification_read(notification_id: str) -> dict:
         .execute()
         .data
     )
+    record_operator_action(
+        action="notification.read",
+        resource_type="notification",
+        resource_id=notification_id,
+    )
     return updated[0]
+
+
+@app.get("/api/v1/operator/audit-log", dependencies=[Depends(require_operator_key)])
+def list_operator_audit_log() -> list[dict]:
+    """Return the latest operational changes for the protected operator portal."""
+    return (
+        get_supabase()
+        .table("operator_audit_log")
+        .select("id,actor_type,actor_id,action,resource_type,resource_id,metadata,created_at")
+        .order("created_at", desc=True)
+        .limit(100)
+        .execute()
+        .data
+    )
 
 
 @app.post("/api/v1/operator/trips", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_operator_key)])
@@ -301,7 +341,7 @@ def create_operator_trip(payload: OperatorTripCreate) -> dict:
     route = maybe_data(supabase.table("routes").select("id").eq("public_code", route_code).maybe_single().execute())
     if route is None:
         raise HTTPException(status_code=500, detail="Could not create the route.")
-    return supabase.table("trips").insert(
+    created = supabase.table("trips").insert(
         {
             "route_id": route["id"],
             "departure_at": payload.departure_at.isoformat(),
@@ -312,6 +352,13 @@ def create_operator_trip(payload: OperatorTripCreate) -> dict:
             "is_bookable": True,
         }
     ).execute().data[0]
+    record_operator_action(
+        action="trip.created",
+        resource_type="trip",
+        resource_id=created["id"],
+        metadata={"route_code": route_code, "service_type": payload.service_type},
+    )
+    return created
 
 
 @app.patch(
@@ -340,6 +387,12 @@ def update_operator_trip_status(trip_id: str, payload: OperatorTripStatusUpdate)
     )
     if not updated:
         raise HTTPException(status_code=500, detail="Could not update the departure.")
+    record_operator_action(
+        action="trip.bookability_changed",
+        resource_type="trip",
+        resource_id=trip_id,
+        metadata={"is_bookable": payload.is_bookable},
+    )
     return updated[0]
 
 
@@ -365,6 +418,16 @@ def update_operator_trip_tracking(trip_id: str, payload: OperatorTripTrackingUpd
     updated = supabase.table("trips").update(updates).eq("id", trip_id).execute().data
     if not updated:
         raise HTTPException(status_code=500, detail="Could not publish the journey update.")
+    if trip.get("journey_status") != payload.journey_status:
+        record_operator_action(
+            action="trip.journey_status_changed",
+            resource_type="trip",
+            resource_id=trip_id,
+            metadata={
+                "previous_status": trip.get("journey_status"),
+                "journey_status": payload.journey_status,
+            },
+        )
     try:
         rider_ids = (
             supabase.table("bookings")
@@ -418,6 +481,12 @@ def create_operator_service_alert(payload: OperatorServiceAlertCreate) -> dict:
     )
     if not created:
         raise HTTPException(status_code=500, detail="Could not publish the service update.")
+    record_operator_action(
+        action="service_alert.created",
+        resource_type="service_alert",
+        resource_id=created[0]["id"],
+        metadata={"severity": payload.severity, "service_type": payload.service_type},
+    )
     if payload.route_id:
         try:
             saved = (
@@ -512,6 +581,12 @@ def update_operator_boarding(booking_id: str, payload: OperatorBoardingUpdate) -
     )
     if not updated:
         raise HTTPException(status_code=500, detail="Could not update boarding status.")
+    record_operator_action(
+        action="booking.boarding_status_changed",
+        resource_type="booking",
+        resource_id=booking_id,
+        metadata={"boarding_status": payload.boarding_status},
+    )
     return updated[0]
 
 
@@ -590,6 +665,12 @@ def update_operator_support_request(
     )
     if not updated:
         raise HTTPException(status_code=404, detail="This support request was not found.")
+    record_operator_action(
+        action="support_request.updated",
+        resource_type="support_request",
+        resource_id=support_request_id,
+        metadata={"status": payload.status},
+    )
     return updated[0]
 
 
@@ -840,6 +921,12 @@ def review_operator_refund_request(
     if not updated:
         raise HTTPException(status_code=404, detail="This refund request was not found.")
     reviewed = updated[0]
+    record_operator_action(
+        action="refund_request.reviewed",
+        resource_type="refund_request",
+        resource_id=refund_request_id,
+        metadata={"status": payload.status},
+    )
     status_label = payload.status.replace("_", " ")
     try:
         get_supabase().table("notifications").insert(
