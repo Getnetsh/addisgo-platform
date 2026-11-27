@@ -242,7 +242,7 @@ def list_operator_trips() -> list[dict]:
     try:
         response = (
             supabase.table("trips")
-            .select(base_select + "bookings(id,booking_reference,seat_number,passenger_name,passenger_phone,total_amount,status,boarding_status,checked_in_at,boarded_at,created_at)")
+            .select(base_select + "bookings(id,booking_reference,seat_number,passenger_name,passenger_phone,total_amount,status,payment_status,boarding_status,checked_in_at,boarded_at,created_at)")
             .order("departure_at", desc=True)
             .limit(50)
             .execute()
@@ -259,6 +259,7 @@ def list_operator_trips() -> list[dict]:
         for trip in response.data:
             for booking in trip.get("bookings") or []:
                 booking["boarding_status"] = "not_checked_in"
+                booking["payment_status"] = "unverified"
     return response.data
 
 
@@ -538,20 +539,30 @@ def validate_operator_ticket(payload: OperatorTicketValidationRequest) -> dict:
     raw_value = payload.ticket_reference.strip()
     parsed = urlparse(raw_value)
     reference = parse_qs(parsed.query).get("ref", [raw_value])[0].strip().upper()
-    booking = (
-        get_supabase()
-        .table("bookings")
-        .select("id,booking_reference,seat_number,passenger_name,passenger_phone,total_amount,status,boarding_status,trip_id")
-        .eq("booking_reference", reference)
-        .eq("trip_id", payload.trip_id)
-        .maybe_single()
-        .execute()
-        .data
-    )
+    try:
+        booking = (
+            get_supabase()
+            .table("bookings")
+            .select("id,booking_reference,seat_number,passenger_name,passenger_phone,total_amount,status,payment_status,boarding_status,trip_id")
+            .eq("booking_reference", reference)
+            .eq("trip_id", payload.trip_id)
+            .maybe_single()
+            .execute()
+            .data
+        )
+    except Exception as exc:
+        logger.warning("Ticket validation is unavailable; payment verification schema may not be applied.")
+        raise HTTPException(status_code=503, detail="Payment verification is unavailable. Boarding is disabled until database controls are applied.") from exc
     if booking is None:
         raise HTTPException(status_code=404, detail="This ticket is not in the selected departure manifest.")
     if booking["status"] == "cancelled":
         raise HTTPException(status_code=409, detail="This ticket has been cancelled and cannot be boarded.")
+    if booking["status"] != "confirmed" or booking["payment_status"] != "succeeded":
+        raise HTTPException(status_code=409, detail="Payment is not verified. This booking cannot be boarded.")
+    if booking["boarding_status"] == "boarded":
+        raise HTTPException(status_code=409, detail="This passenger has already boarded.")
+    if booking["boarding_status"] == "no_show":
+        raise HTTPException(status_code=409, detail="This booking is marked no-show and requires supervisor review.")
     return booking
 
 
@@ -560,46 +571,63 @@ def validate_operator_ticket(payload: OperatorTicketValidationRequest) -> dict:
     dependencies=[Depends(require_operator_key)],
 )
 def update_operator_boarding(booking_id: str, payload: OperatorBoardingUpdate) -> dict:
-    """Record crew check-in and boarding without changing payment status."""
+    """Apply a payment-gated, compare-and-set boarding transition."""
     supabase = get_supabase()
-    booking = (
-        supabase.table("bookings")
-        .select("id,status,boarding_status")
-        .eq("id", booking_id)
-        .maybe_single()
-        .execute()
-        .data
-    )
+    try:
+        booking = (
+            supabase.table("bookings")
+            .select("id,status,payment_status,boarding_status,trips(departure_at)")
+            .eq("id", booking_id)
+            .maybe_single()
+            .execute()
+            .data
+        )
+    except Exception as exc:
+        logger.warning("Boarding update is unavailable; payment verification schema may not be applied.")
+        raise HTTPException(status_code=503, detail="Payment verification is unavailable. Boarding is disabled until database controls are applied.") from exc
     if booking is None:
         raise HTTPException(status_code=404, detail="Booking not found.")
-    if booking["status"] == "cancelled":
-        raise HTTPException(status_code=409, detail="A cancelled ticket cannot be boarded.")
+    if booking["status"] != "confirmed" or booking["payment_status"] != "succeeded":
+        raise HTTPException(status_code=409, detail="Payment is not verified. Boarding status cannot be changed.")
+    current = booking.get("boarding_status")
+    requested = payload.boarding_status
+    now = datetime.now(timezone.utc)
+    if current == "not_checked_in" and requested == "checked_in":
+        pass
+    elif current == "checked_in" and requested == "boarded":
+        pass
+    elif current in {"not_checked_in", "checked_in"} and requested == "no_show":
+        trip = booking.get("trips") or {}
+        if isinstance(trip, list):
+            trip = trip[0] if trip else {}
+        departure_at = trip.get("departure_at") if isinstance(trip, dict) else None
+        if not departure_at:
+            raise HTTPException(status_code=503, detail="The trip departure time is unavailable. No-show updates are disabled.")
+        try:
+            scheduled_departure = datetime.fromisoformat(str(departure_at).replace("Z", "+00:00"))
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=503, detail="The trip departure time is invalid. No-show updates are disabled.") from exc
+        if scheduled_departure.tzinfo is None:
+            scheduled_departure = scheduled_departure.replace(tzinfo=timezone.utc)
+        if scheduled_departure > now:
+            raise HTTPException(status_code=409, detail="A passenger can be marked no-show only at or after the scheduled departure.")
+    else:
+        raise HTTPException(status_code=409, detail="This boarding transition is not allowed. Refresh the manifest and continue from its current state.")
 
-    now = datetime.now(timezone.utc).isoformat()
-    updates: dict[str, str | None] = {"boarding_status": payload.boarding_status}
-    if payload.boarding_status == "not_checked_in":
-        updates.update({"checked_in_at": None, "boarded_at": None})
-    elif payload.boarding_status == "checked_in":
-        updates.update({"checked_in_at": now, "boarded_at": None})
-    elif payload.boarding_status == "boarded":
-        updates.update({"checked_in_at": now, "boarded_at": now})
-    elif payload.boarding_status == "no_show":
-        updates["boarded_at"] = None
+    updates: dict[str, str] = {"boarding_status": requested}
+    if requested == "checked_in":
+        updates["checked_in_at"] = now.isoformat()
+    elif requested == "boarded":
+        updates["boarded_at"] = now.isoformat()
 
-    updated = (
-        supabase.table("bookings")
-        .update(updates)
-        .eq("id", booking_id)
-        .execute()
-        .data
-    )
+    updated = supabase.table("bookings").update(updates).eq("id", booking_id).eq("status", "confirmed").eq("payment_status", "succeeded").eq("boarding_status", current).select("id,booking_reference,seat_number,status,payment_status,boarding_status,checked_in_at,boarded_at,trip_id").execute().data
     if not updated:
-        raise HTTPException(status_code=500, detail="Could not update boarding status.")
+        raise HTTPException(status_code=409, detail="The booking changed while this update was being saved. Refresh the manifest.")
     record_operator_action(
         action="booking.boarding_status_changed",
         resource_type="booking",
         resource_id=booking_id,
-        metadata={"boarding_status": payload.boarding_status},
+        metadata={"boarding_status": requested},
     )
     return updated[0]
 

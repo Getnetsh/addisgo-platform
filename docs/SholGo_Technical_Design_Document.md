@@ -116,7 +116,7 @@ Numeric targets below are initial engineering objectives for staging and pilot; 
 | `apps/mobile/src/mobile/types.ts` | UI/shared mobile types. | Prefer generated/shared API contract types. |
 | `packages/types/src/index.ts` | Cross-client domain interfaces. | Current manually maintained TypeScript shapes; generate or contract-test against API schemas. |
 | `packages/ui/src/index.ts` | Shared UI tokens/content. | Does not replace platform-specific accessibility validation. |
-| `supabase/migrations/` | Ordered SQL schema and policy changes. | 14 migrations in current inventory; never rewrite applied production files. |
+| `supabase/migrations/` | Ordered SQL schema and policy changes. | 16 migrations in current inventory; never rewrite applied production files. |
 | `supabase/config.toml`, `supabase/seed.sql` | Local Supabase configuration and sample data. | Seed must remain synthetic and must never be applied to production. |
 | `scripts/seed_live_preview.py` | Preview schedule seeding helper. | Run only against an explicitly approved non-production project. |
 
@@ -233,7 +233,7 @@ The repository documents a demo OTP `1234` for local development. This is not pr
 | `stops` | Name, city, optional coordinates; unique `(name, city)`. | Public SELECT policy. Validate coordinate pair and canonical names. |
 | `routes` | City/intercity type, code, origin/destination stop IDs, operator name. | Public SELECT. Current operator trip create upserts route by public code; authorize route ownership before reuse/update. |
 | `trips` | Route, departure/arrival, fare_etb, coach, capacity, bookability; later journey status, GPS, ETA, progress, freshness. | Broad public trip SELECT was created before tracking columns; review later-added coordinate exposure via direct DB clients and API allowlist. |
-| `bookings` | Reference, rider, trip, seat, passenger data, total, booking status, boarding status and timestamps. | Unique `(trip_id, seat_number)` applies to all records, including cancelled rows; may prevent rebooking a canceled seat. API uses service role. |
+| `bookings` | Reference, rider, trip, seat, passenger data, total, booking status, payment status, boarding status and timestamps. | Unique `(trip_id, seat_number)` applies to all records, including cancelled rows; may prevent rebooking a canceled seat. API uses service role. New payment-status migration defaults existing rows to `unverified`; only verified payment may enter the boarding flow. |
 | `seat_holds` | Trip, normalized seat, passenger, unique token, expiry. | Holds protected by RLS; hold RPC uses advisory transaction lock; no explicit execute grant inventory in checked-in SQL. |
 | `notifications` | Rider/operator audience, optional recipient, kind/text, booking/trip refs, read timestamp. | Rider own-read policy; API writes as service role. No outbox/delivery status. |
 | `service_alerts` | Route/type scope, severity, text, active flag, timestamps. | Public SELECT of active alerts; no edit/deactivate API and no expiry field yet. |
@@ -305,8 +305,8 @@ Before production payments and multi-operator onboarding, add reviewed migration
 | `PATCH /api/v1/operator/trips/{id}/status` | Shared operator key | Pause or reopen booking. | Does not check departure state or notify booked riders. |
 | `PATCH /api/v1/operator/trips/{id}/tracking` | Shared operator key | Status, label, ETA, progress, optional coordinates. | Updates row then best-effort creates inbox notifications; no rate/freshness/outbox control. |
 | `POST /api/v1/operator/service-alerts` | Shared operator key | Publish alert; best-effort saved-route notices. | No update/resolve route, expiry, or notification outbox. |
-| `POST /api/v1/operator/tickets/validate` | Shared operator key | Resolve QR URL/reference in selected trip. | Cancelled check; does not itself mark used or prevent simultaneous validation. |
-| `PATCH /api/v1/operator/bookings/{id}/boarding` | Shared operator key | Set boarding state and timestamps. | No strict transition policy; any allowed enum can overwrite; actor absent. |
+| `POST /api/v1/operator/tickets/validate` | Shared operator key | Resolve QR URL/reference in selected trip. | Requires confirmed + succeeded payment; rejects canceled, already-boarded, and no-show records. QR remains an unsigned reference. |
+| `PATCH /api/v1/operator/bookings/{id}/boarding` | Shared operator key | Advance payment-verified booking through boarding states. | Compare-and-set prevents concurrent overwrite; no reset/correction, individual actor, or supervisor approval yet. |
 | `GET /api/v1/rider/notifications` | Rider token | Rider inbox; max 50. | Aliases `/notifications`; both present. |
 | `POST /api/v1/rider/notifications/{id}/read` | Rider token | Mark owned rider notice read. | Aliases `/notifications/{id}/read`. |
 | `GET /api/v1/notifications` | Rider token | Rider inbox. | Duplicated route functionality. |
@@ -483,6 +483,8 @@ The paths above are target design guidance and are not claims that endpoints alr
 
 ## Operator departure administration
 
+The operator dashboard payment total now sums only confirmed bookings whose payment status is `succeeded`; seats and booking records remain listed for operational reconciliation. This is a status-based interim total, not a provider/ledger-reconciled financial report, and should not be used for accounting or settlement.
+
 1. Dispatcher signs in; API verifies individual role, operator, and route scope.
 2. Create/edit form validates stop identity, route code, service type, departure/arrival, time zone, fare, coach seat map/capacity, schedule validity, and duplicate departures.
 3. API uses a transaction: create/reuse operator-owned route, insert trip, record audit event and notification/outbox if needed.
@@ -562,18 +564,20 @@ No service-role direct sequential inserts should reproduce this multi-row workfl
 
 `booking_status`: `pending`, `confirmed`, `cancelled`.
 
+`payment_status` (new migration): `unverified`, `pending`, `succeeded`, `failed`, `refunded`; existing records default to `unverified`. The current API has no provider settlement adapter, so new booking creation remains disabled and no client or operator may set `succeeded` as proof of payment.
+
 `boarding_status`: `not_checked_in`, `checked_in`, `boarded`, `no_show`.
 
-Current code allows an operator API call to overwrite boarding status among these values and records timestamps according to new value. It does not enforce a forward state machine, supervisor correction reason, or individual actor.
+The API now requires `status=confirmed` and `payment_status=succeeded` before ticket validation or boarding updates. Boarding uses compare-and-set on the prior state to prevent concurrent overwrites. Allowed changes are `not_checked_in → checked_in`, `checked_in → boarded`, and `not_checked_in|checked_in → no_show` only at/after scheduled departure. `boarded` and `no_show` are terminal in this implementation; there is no reset path. The migration defaults every existing booking to `unverified`, so historical records cannot board until finance reconciliation and a trusted settlement process update them. Individual staff identity, actor attribution, supervisor correction, and an approved no-show cutoff remain incomplete. Apply the new migration before deploying the API; until then, ticket validation and boarding return `503`.
 
 ## Target boarding matrix
 
 | Current booking/payment state | Existing boarding state | Allowed next action | Rejected action |
 |---|---|---|---|
-| Confirmed + settled | Not checked in | Check in or, under policy, no-show after cutoff. | Direct `boarded` without validation/authorization if process requires two-step check. |
-| Confirmed + settled | Checked in | Boarded; no-show only with reason and cutoff/supervisor condition. | Second concurrent boarding; reset without correction reason. |
-| Confirmed + settled | Boarded | Read “already boarded”; admin correction only with reason and elevated permission. | Board again. |
-| Cancelled / refunded / payment not confirmed | Any except historical record | No boarding. | Check-in/board. |
+| Confirmed + `succeeded` | Not checked in | Check in; no-show at/after departure under current provisional rule. | Direct `boarded`; no-show before departure. |
+| Confirmed + `succeeded` | Checked in | Boarded; no-show at/after departure under current provisional rule. | Second concurrent boarding; reset without correction reason. |
+| Confirmed + `succeeded` | Boarded | Read “already boarded”; no correction path is currently implemented. | Board again or reset. |
+| Cancelled / refunded / payment not `succeeded` | Any except historical record | No boarding. | Check-in/board. |
 | Unknown provider outcome | Not checked in | Hold boarding and route to supervisor/reconciliation. | Treat as paid because client shows a success screen. |
 
 ## QR payload and safety properties

@@ -19,6 +19,8 @@ Open `http://localhost:8000/docs` to inspect the API. Add a local Supabase proje
 
 Set `APP_ENV=development` explicitly for local work. The default environment is `production`, so a deployment that omits `APP_ENV` fails closed. In production, the API refuses to start unless the Supabase URL uses HTTPS, the service-role key is configured, the shared `OPERATOR_ACCESS_KEY` is unset, and every allowed CORS origin is an approved HTTPS origin without a wildcard or path. Operator endpoints remain unavailable until individual staff identity and role-based access replace the shared key. Booking creation is disabled in every environment until a payment provider can verify settlement. Mobile local ticket previews are development-only and clearly marked as invalid for boarding.
 
+Before enabling the operator boarding workflow, apply `20261127000002_payment_gated_boarding_state.sql`. Existing bookings receive `payment_status=unverified`; ticket validation and boarding updates fail closed unless a confirmed booking has `payment_status=succeeded`. Boarding updates allow only check-in, then boarded; no-show is accepted only at or after scheduled departure as a provisional rule pending operator policy approval. Reset/correction requires a future supervisor workflow.
+
 - `GET /api/v1/health` is a liveness probe and confirms only that the API process responds.
 - `GET /api/v1/ready` checks access to the required Supabase `trips` table and returns `503` when the database is unavailable.
 

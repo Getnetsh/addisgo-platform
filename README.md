@@ -166,7 +166,7 @@ cd D:\Project-bus\addisgo-platform
 npx supabase db push
 ```
 
-Current migrations include the initial schema, seat holds, rider notifications, boarding control, seat-hold expiry, and live-trip GPS coordinates.
+Current migrations include the initial schema, seat holds, rider notifications, boarding control, live-trip GPS coordinates, and payment-gated boarding. The payment-state migration marks existing booking rows `unverified`; apply migrations before using the operator manifest, and do not board them until a trusted payment process verifies settlement.
 
 ## Preview schedules
 

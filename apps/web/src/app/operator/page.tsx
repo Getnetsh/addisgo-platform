@@ -33,6 +33,7 @@ type Trip = {
     passenger_phone?: string;
     total_amount?: number;
     status?: string;
+    payment_status?: "unverified" | "pending" | "succeeded" | "failed" | "refunded";
     boarding_status?: "not_checked_in" | "checked_in" | "boarded" | "no_show";
     checked_in_at?: string;
     boarded_at?: string;
@@ -230,11 +231,12 @@ export default function OperatorDashboard() {
       departures: number;
       capacity: number;
       bookings: number;
-      revenue: number;
+      verifiedPaymentTotal: number;
     }>();
     trips.forEach((trip) => {
       const code = trip.route?.public_code ?? "Unassigned";
       const booked = trip.bookings?.filter((booking) => booking.status !== "cancelled").length ?? 0;
+      const verifiedPaymentTotal = trip.bookings?.filter((booking) => booking.status === "confirmed" && booking.payment_status === "succeeded").reduce((total, booking) => total + Number(booking.total_amount ?? 0), 0) ?? 0;
       const current = routes.get(code) ?? {
         code,
         operator: trip.route?.operator_name ?? "Operator",
@@ -243,18 +245,19 @@ export default function OperatorDashboard() {
         departures: 0,
         capacity: 0,
         bookings: 0,
-        revenue: 0,
+        verifiedPaymentTotal: 0,
       };
       current.departures += 1;
       current.capacity += trip.capacity;
       current.bookings += booked;
-      current.revenue += booked * Number(trip.fare_etb);
+      current.verifiedPaymentTotal += verifiedPaymentTotal;
       routes.set(code, current);
     });
     return Array.from(routes.values()).sort((a, b) => b.bookings - a.bookings);
   }, [trips]);
-  const estimatedRevenue = routePerformance.reduce((total, route) => total + route.revenue, 0);
+  const verifiedPaymentsTotal = routePerformance.reduce((total, route) => total + route.verifiedPaymentTotal, 0);
   const manifestTrip = trips.find((trip) => trip.id === manifestTripId) ?? trips[0];
+  const isAfterDeparture = Boolean(manifestTrip && Date.parse(manifestTrip.departure_at) <= Date.now());
   const manifestBookings = useMemo(() => {
     const needle = manifestSearch.trim().toLowerCase();
     return (manifestTrip?.bookings ?? [])
@@ -618,7 +621,7 @@ export default function OperatorDashboard() {
 
   function downloadOperationsReport() {
     const rows = [
-      ["Route", "Service", "Journey", "Operator", "Departures", "Bookings", "Capacity", "Occupancy %", "Estimated revenue ETB"],
+      ["Route", "Service", "Journey", "Operator", "Departures", "Bookings", "Capacity", "Occupancy %", "Verified payment total ETB"],
       ...routePerformance.map((route) => [
         route.code,
         route.service,
@@ -628,7 +631,7 @@ export default function OperatorDashboard() {
         String(route.bookings),
         String(route.capacity),
         String(route.capacity ? Math.round((route.bookings / route.capacity) * 100) : 0),
-        String(route.revenue),
+        String(route.verifiedPaymentTotal),
       ]),
     ];
     const csv = rows.map((row) => row.map((value) => `"${value.replaceAll('"', '""')}"`).join(",")).join("\n");
@@ -698,8 +701,12 @@ export default function OperatorDashboard() {
         setTicketCheck({ tone: "warning", message: `${booking.passenger_name ?? "Passenger"} in seat ${booking.seat_number ?? "—"} has already boarded.`, bookingId: booking.id });
         return;
       }
+      if (booking.payment_status !== "succeeded") {
+        setTicketCheck({ tone: "error", message: "Payment is not verified. This booking is not valid for boarding." });
+        return;
+      }
       if (booking.boarding_status === "no_show") {
-        setTicketCheck({ tone: "warning", message: `${booking.passenger_name ?? "Passenger"} is marked as a no-show. Reset that status from the manifest before boarding.`, bookingId: booking.id });
+        setTicketCheck({ tone: "warning", message: `${booking.passenger_name ?? "Passenger"} is marked as a no-show. A supervisor must review this record.`, bookingId: booking.id });
         return;
       }
       setTicketCheck({ tone: "valid", message: `Valid ticket · ${booking.passenger_name ?? "Passenger"} · seat ${booking.seat_number ?? "—"}. Ready to board.`, bookingId: booking.id });
@@ -1090,9 +1097,29 @@ export default function OperatorDashboard() {
                   <label className={styles.manifestSearch}><span aria-hidden="true">⌕</span><input aria-label="Search manifest" onChange={(event) => setManifestSearch(event.target.value)} placeholder="Search passenger, seat or reference…" value={manifestSearch} /></label>
                   <div className={styles.manifestTableWrap}><table className={styles.manifestTable}>
                     <thead><tr><th>SEAT</th><th>REFERENCE</th><th>PASSENGER</th><th>PHONE</th><th>BOARDING</th><th>ACTION</th></tr></thead>
-                    <tbody>{manifestBookings.map((booking) => <tr key={booking.id ?? booking.booking_reference}>
-                      <td><b>{booking.seat_number ?? "—"}</b></td><td>{booking.booking_reference ?? "—"}</td><td><strong>{booking.passenger_name ?? "Passenger"}</strong><small className={styles.paymentNote}>Paid · ETB {Number(booking.total_amount ?? 0).toLocaleString()}</small></td><td>{maskPhone(booking.passenger_phone)}</td><td><span className={`${styles.boardingStatus} ${styles[`boarding_${booking.boarding_status ?? "not_checked_in"}`]}`}>{boardingLabel(booking.boarding_status)}</span></td><td><div className={styles.boardingActions}><button disabled={!booking.id || updatingBooking === booking.id} onClick={() => booking.id && void updateBoarding(booking.id, nextBoardingStatus(booking.boarding_status))} type="button">{updatingBooking === booking.id ? "Saving…" : boardingActionLabel(booking.boarding_status)}</button>{booking.boarding_status !== "no_show" && booking.boarding_status !== "boarded" && <button className={styles.noShowAction} disabled={!booking.id || updatingBooking === booking.id} onClick={() => booking.id && void updateBoarding(booking.id, "no_show")} title="Mark passenger as no-show" type="button">No-show</button>}</div></td>
-                    </tr>)}{!manifestBookings.length && <tr><td className={styles.manifestEmpty} colSpan={6}>No passengers match this manifest.</td></tr>}</tbody>
+                    <tbody>{manifestBookings.map((booking) => {
+                      const terminal = booking.boarding_status === "boarded" || booking.boarding_status === "no_show";
+                      const canUpdateBoarding = Boolean(booking.id) && booking.status === "confirmed" && booking.payment_status === "succeeded" && !terminal;
+                      const canMarkNoShow = canUpdateBoarding && isAfterDeparture;
+                      return <tr key={booking.id ?? booking.booking_reference}>
+                        <td><b>{booking.seat_number ?? "—"}</b></td>
+                        <td>{booking.booking_reference ?? "—"}</td>
+                        <td>
+                          <strong>{booking.passenger_name ?? "Passenger"}</strong>
+                          <small className={styles.paymentNote}>{paymentLabel(booking.payment_status)} · ETB {Number(booking.total_amount ?? 0).toLocaleString()}</small>
+                        </td>
+                        <td>{maskPhone(booking.passenger_phone)}</td>
+                        <td><span className={`${styles.boardingStatus} ${styles[`boarding_${booking.boarding_status ?? "not_checked_in"}`]}`}>{boardingLabel(booking.boarding_status)}</span></td>
+                        <td>
+                          <div className={styles.boardingActions}>
+                            <button disabled={!canUpdateBoarding || updatingBooking === booking.id} onClick={() => booking.id && void updateBoarding(booking.id, nextBoardingStatus(booking.boarding_status))} type="button">
+                              {updatingBooking === booking.id ? "Saving…" : boardingActionLabel(booking.boarding_status)}
+                            </button>
+                            {!terminal && <button className={styles.noShowAction} disabled={!canMarkNoShow || updatingBooking === booking.id} onClick={() => booking.id && void updateBoarding(booking.id, "no_show")} title="Mark passenger as no-show at or after departure" type="button">No-show</button>}
+                          </div>
+                        </td>
+                      </tr>;
+                    })}{!manifestBookings.length && <tr><td className={styles.manifestEmpty} colSpan={6}>No passengers match this manifest.</td></tr>}</tbody>
                   </table></div>
                 </div>
               </div>
@@ -1165,7 +1192,7 @@ export default function OperatorDashboard() {
               <button className={styles.exportButton} disabled={!routePerformance.length} onClick={downloadOperationsReport} type="button"><span aria-hidden="true">⇩</span> Export CSV</button>
             </div>
             <div className={styles.reportMetrics}>
-              <ReportMetric label="Estimated revenue" value={`ETB ${estimatedRevenue.toLocaleString()}`} note="Confirmed bookings" />
+              <ReportMetric label="Verified payment total" value={`ETB ${verifiedPaymentsTotal.toLocaleString()}`} note="Bookings with succeeded payment status" />
               <ReportMetric label="Network occupancy" value={`${occupancy}%`} note={`${bookedSeats} of ${totalSeats} seats`} />
               <ReportMetric label="Route coverage" value={String(routePerformance.length)} note="Active route codes" />
               <ReportMetric label="Average fare" value={`ETB ${trips.length ? Math.round(trips.reduce((sum, trip) => sum + Number(trip.fare_etb), 0) / trips.length) : 0}`} note="Across departures" />
@@ -1178,7 +1205,7 @@ export default function OperatorDashboard() {
                 <ReportValue label="Departures" value={String(route.departures)} />
                 <ReportValue label="Bookings" value={String(route.bookings)} />
                 <ReportValue label="Occupancy" value={`${routeOccupancy}%`} warning={routeOccupancy < 20} />
-                <ReportValue label="Revenue" value={`ETB ${route.revenue.toLocaleString()}`} />
+                <ReportValue label="Verified payments" value={`ETB ${route.verifiedPaymentTotal.toLocaleString()}`} />
                 <div className={styles.routePerformanceBar}><i style={{ width: `${Math.min(100, routeOccupancy)}%` }} /></div>
               </article>;
             })}</div> : <div className={styles.reportEmpty}>Connect your schedule to generate route performance.</div>}
@@ -1263,13 +1290,21 @@ function boardingLabel(status?: string) {
 
 function boardingActionLabel(status?: string) {
   if (status === "checked_in") return "Board passenger";
-  if (status === "boarded" || status === "no_show") return "Reset";
+  if (status === "boarded") return "Boarded";
+  if (status === "no_show") return "No-show · review";
   return "Check in";
+}
+
+function paymentLabel(status?: string) {
+  if (status === "succeeded") return "Payment verified";
+  if (status === "pending") return "Payment pending";
+  if (status === "failed") return "Payment failed";
+  if (status === "refunded") return "Refunded";
+  return "Payment unverified";
 }
 
 function nextBoardingStatus(status?: string): "not_checked_in" | "checked_in" | "boarded" {
   if (status === "checked_in") return "boarded";
-  if (status === "boarded" || status === "no_show") return "not_checked_in";
   return "checked_in";
 }
 
