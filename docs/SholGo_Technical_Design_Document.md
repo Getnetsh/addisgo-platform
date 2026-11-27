@@ -116,7 +116,7 @@ Numeric targets below are initial engineering objectives for staging and pilot; 
 | `apps/mobile/src/mobile/types.ts` | UI/shared mobile types. | Prefer generated/shared API contract types. |
 | `packages/types/src/index.ts` | Cross-client domain interfaces. | Current manually maintained TypeScript shapes; generate or contract-test against API schemas. |
 | `packages/ui/src/index.ts` | Shared UI tokens/content. | Does not replace platform-specific accessibility validation. |
-| `supabase/migrations/` | Ordered SQL schema and policy changes. | 16 migrations in current inventory; never rewrite applied production files. |
+| `supabase/migrations/` | Ordered SQL schema and policy changes. | 17 migrations in current inventory; never rewrite applied production files. |
 | `supabase/config.toml`, `supabase/seed.sql` | Local Supabase configuration and sample data. | Seed must remain synthetic and must never be applied to production. |
 | `scripts/seed_live_preview.py` | Preview schedule seeding helper. | Run only against an explicitly approved non-production project. |
 
@@ -232,7 +232,7 @@ The repository documents a demo OTP `1234` for local development. This is not pr
 | `profiles` | `id → auth.users`, name/phone, emergency info, language and alerts, passenger/seat preferences, `avatar_path`. | Own-row policies for browser reads/updates exist; private fields must not be exposed to other users. |
 | `stops` | Name, city, optional coordinates; unique `(name, city)`. | Public SELECT policy. Validate coordinate pair and canonical names. |
 | `routes` | City/intercity type, code, origin/destination stop IDs, operator name. | Public SELECT. Current operator trip create upserts route by public code; authorize route ownership before reuse/update. |
-| `trips` | Route, departure/arrival, fare_etb, coach, capacity, bookability; later journey status, GPS, ETA, progress, freshness. | Broad public trip SELECT was created before tracking columns; review later-added coordinate exposure via direct DB clients and API allowlist. |
+| `trips` | Route, departure/arrival, fare_etb, coach, capacity, bookability; later journey status, GPS, ETA, progress, freshness. | New migration removes the broad direct public SELECT and grants; public API catalog omits tracking fields, while rider tracking checks booking ownership. Verify all deployed grants and policies after migration. |
 | `bookings` | Reference, rider, trip, seat, passenger data, total, booking status, payment status, boarding status and timestamps. | Unique `(trip_id, seat_number)` applies to all records, including cancelled rows; may prevent rebooking a canceled seat. API uses service role. New payment-status migration defaults existing rows to `unverified`; only verified payment may enter the boarding flow. |
 | `seat_holds` | Trip, normalized seat, passenger, unique token, expiry. | Holds protected by RLS; hold RPC uses advisory transaction lock; no explicit execute grant inventory in checked-in SQL. |
 | `notifications` | Rider/operator audience, optional recipient, kind/text, booking/trip refs, read timestamp. | Rider own-read policy; API writes as service role. No outbox/delivery status. |
@@ -295,7 +295,7 @@ Before production payments and multi-operator onboarding, add reviewed migration
 |---|---|---|---|
 | `GET /api/v1/health` | Public | API liveness. | Confirms only that the API process responds; does not prove database readiness. |
 | `GET /api/v1/ready` | Public | Check required Supabase `trips` table connectivity. | Returns 503 if the dependency is unavailable; expose through deployment readiness checks. |
-| `GET /api/v1/trips` | Public | List bookable trip catalog and related route/stop/tracking fields. | Select list includes exact fields; narrow public projection and tracking policy before production. |
+| `GET /api/v1/trips` | Public | List bookable trip catalog and related route/stop fields. | Allowlisted schedule only; live tracking fields are served only through owner-checked booking tracking. |
 | `GET /api/v1/service-alerts` | Public | List active notices, up to 50. | Active-only DB policy; expiry/target audience still needed. |
 | `GET /api/v1/operator/trips` | Shared operator key | Operator trips and nested booking manifest, latest 50. | Includes passenger name/phone; require per-operator/trip scope, pagination, and audit read events if policy requires. |
 | `GET /api/v1/operator/notifications` | Shared operator key | Operator inbox. | One shared audience; assignment/roles not supported. |

@@ -202,8 +202,7 @@ def list_bookable_trips() -> list[dict]:
         get_supabase()
         .table("trips")
         .select(
-            "id,departure_at,arrival_at,fare_etb,coach_name,capacity,is_bookable,journey_status,"
-            "live_location_label,live_latitude,live_longitude,eta_minutes,progress_percent,tracking_updated_at,"
+            "id,departure_at,arrival_at,fare_etb,coach_name,capacity,is_bookable,"
             "route:routes(id,service_type,public_code,operator_name,"
             "origin:origin_stop_id(name,city),destination:destination_stop_id(name,city))"
         )
