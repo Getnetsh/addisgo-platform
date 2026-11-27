@@ -12,8 +12,14 @@ const previewTrips: Trip[] = [
   { id: "demo-intercity-002", service: "intercity", label: "Addis → Bahir Dar", operator: "Sky Bus Ethiopia", departure: "07:15", arrival: "16:05", duration: "8h 50m", origin: "Addis Ababa Bus Terminal", destination: "Bahir Dar Bus Station", fare: 895, seats: 18, tag: "Best value", coach: "Comfort coach" },
   { id: "demo-intercity-003", service: "intercity", label: "Addis → Bahir Dar", operator: "Abay Bus", departure: "08:00", arrival: "16:55", duration: "8h 55m", origin: "Addis Ababa Bus Terminal", destination: "Bahir Dar Bus Station", fare: 850, seats: 7, tag: "7 seats left", coach: "Standard coach" },
 ];
-const seats = ["1A", "1B", "1C", "1D", "2A", "2B", "2C", "2D"];
-const unavailableSeats = new Set(["1B", "2C"]);
+type SeatAvailability = {
+  seat_number: string;
+  row_number: number;
+  column_number: number;
+  category: "standard" | "accessible";
+  status: "available" | "booked" | "held" | "unavailable";
+};
+const apiBase = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
 const routeOptions = {
   city: {
     origins: ["Megenagna", "Mexico Square", "Piassa", "Bole", "Lideta"],
@@ -58,6 +64,9 @@ export default function BookingExperience() {
   const [selectedSeats, setSelectedSeats] = useState<string[]>([]);
   const [seatPreference, setSeatPreference] = useState<"Any" | "Window" | "Aisle">("Any");
   const [seatHolds, setSeatHolds] = useState<Record<string, SeatHold>>({});
+  const [seatAvailability, setSeatAvailability] = useState<SeatAvailability[]>([]);
+  const [seatMapLoading, setSeatMapLoading] = useState(false);
+  const [seatMapError, setSeatMapError] = useState("");
   const [passengers, setPassengers] = useState(1);
   const [isBooking, setIsBooking] = useState(false);
   const [notice, setNotice] = useState("");
@@ -198,6 +207,32 @@ export default function BookingExperience() {
       })
       .catch(() => setScheduleState("preview"));
   }, []);
+
+  useEffect(() => {
+    if (!selectedTrip) {
+      setSeatAvailability([]);
+      setSeatMapError("");
+      return;
+    }
+    const controller = new AbortController();
+    setSeatMapLoading(true);
+    setSeatMapError("");
+    setSeatAvailability([]);
+    fetch(`${apiBase}/api/v1/trips/${encodeURIComponent(selectedTrip.id)}/seats`, { signal: controller.signal })
+      .then(async (response) => {
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || !Array.isArray(payload)) throw new Error(readableError(payload.detail ?? payload, "Seat availability is not available for this departure."));
+        setSeatAvailability(payload as SeatAvailability[]);
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        setSeatMapError(error instanceof Error ? error.message : "Seat availability is not available for this departure.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setSeatMapLoading(false);
+      });
+    return () => controller.abort();
+  }, [selectedTrip]);
 
   useEffect(() => {
     void (async () => {
@@ -347,7 +382,7 @@ export default function BookingExperience() {
     setSelectedSeats((current) => current.slice(0, safeCount));
   }
   function toggleSeat(seat: string) {
-    if (unavailableSeats.has(seat)) return;
+    if (seatAvailability.find((item) => item.seat_number === seat)?.status !== "available") return;
     setSelectedSeats((current) => {
       if (current.includes(seat)) return current.filter((item) => item !== seat);
       if (current.length >= passengers) return current;
@@ -392,6 +427,8 @@ export default function BookingExperience() {
       return true;
     } catch (error) {
       await releaseSeatHolds(acquired);
+      setSelectedSeats([]);
+      setSelectedTrip((current) => current ? { ...current } : current);
       setNotice(error instanceof Error ? error.message : "Unable to protect your selected seats. Please try again.");
       return false;
     } finally {
@@ -745,6 +782,9 @@ export default function BookingExperience() {
       <BookingPanel
         date={travelDate}
         isBooking={isBooking}
+        seatAvailability={seatAvailability}
+        seatMapError={seatMapError}
+        seatMapLoading={seatMapLoading}
         onCancel={() => { void releaseSeatHolds(); setSelectedTrip(null); setSelectedSeats([]); setContinueAfterSignIn(false); }}
         onContinue={confirmBooking}
         onPassengerChange={updatePassengerCount}
@@ -897,6 +937,9 @@ function BookingPanel({
   onPassengerChange,
   onSeatToggle,
   passengers,
+  seatAvailability,
+  seatMapError,
+  seatMapLoading,
   seatPreference,
   selectedSeats,
   total,
@@ -909,13 +952,18 @@ function BookingPanel({
   onPassengerChange: (value: number) => void;
   onSeatToggle: (seat: string) => void;
   passengers: number;
+  seatAvailability: SeatAvailability[];
+  seatMapError: string;
+  seatMapLoading: boolean;
   seatPreference: "Any" | "Window" | "Aisle";
   selectedSeats: string[];
   total: number;
   trip: Trip;
 }) {
   const seatsRemaining = passengers - selectedSeats.length;
-  const rows = [seats.slice(0, 4), seats.slice(4, 8)];
+  const seatRows = new Map<number, SeatAvailability[]>();
+  for (const seat of seatAvailability) seatRows.set(seat.row_number, [...(seatRows.get(seat.row_number) ?? []), seat]);
+  const columnCount = Math.max(5, ...seatAvailability.map((seat) => seat.column_number));
 
   return (
     <div className="fixed inset-0 z-40 flex items-end bg-emerald-950/45 p-0 backdrop-blur-[2px] sm:p-4" role="dialog" aria-modal="true" aria-label="Choose passengers and seats">
@@ -947,28 +995,30 @@ function BookingPanel({
             <div className="adaptive-card mt-4 rounded-[20px] border border-emerald-100 bg-[#f4f9f5] p-4">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <div><p className="text-xs font-bold text-[var(--muted)]">FRONT OF BUS</p><p className="mt-1 text-sm font-black text-[var(--green-dark)]">Driver ◉</p></div>
-                <div className="flex gap-3 text-[10px] font-bold text-[var(--muted)]"><span>□ Available</span>{seatPreference !== "Any" && <span className="text-amber-700">□ Preferred</span>}<span className="text-[var(--orange)]">■ Selected</span><span className="text-slate-400">■ Taken</span></div>
+                <div className="flex flex-wrap gap-3 text-[10px] font-bold text-[var(--muted)]"><span>□ Available</span>{seatPreference !== "Any" && <span className="text-amber-700">□ Preferred</span>}<span className="text-[var(--orange)]">■ Selected</span><span className="text-slate-500">■ Booked or held</span><span className="text-slate-400">■ Reserved</span></div>
               </div>
-              <div className="mx-auto max-w-sm space-y-2" aria-label="Seat map">
-                {rows.map((row, rowIndex) => (
-                  <div className="grid grid-cols-[1fr_1fr_24px_1fr_1fr] gap-2" key={rowIndex}>
-                    {row.map((seat, index) => (
-                      <span className={index === 2 ? "contents" : undefined} key={seat}>
-                        {index === 2 && <span aria-hidden="true" />}
-                        <button
-                          aria-label={`Seat ${seat}${unavailableSeats.has(seat) ? ", taken" : selectedSeats.includes(seat) ? ", selected" : ""}`}
-                          className={`grid h-10 place-items-center rounded-lg text-sm font-black transition ${unavailableSeats.has(seat) ? "cursor-not-allowed bg-slate-200 text-slate-400" : selectedSeats.includes(seat) ? "bg-[var(--orange)] text-white shadow-lg shadow-orange-200" : isPreferredSeat(seat, seatPreference) ? "border-2 border-amber-300 bg-amber-50 text-[var(--green-dark)] shadow-sm hover:-translate-y-0.5" : "border border-emerald-200 bg-white text-[var(--green-dark)] hover:-translate-y-0.5 hover:border-[var(--green)]"}`}
-                          disabled={unavailableSeats.has(seat)}
-                          onClick={() => onSeatToggle(seat)}
-                          type="button"
-                        >
-                          {seat}
-                        </button>
-                      </span>
-                    ))}
+              {seatMapLoading ? <p className="py-8 text-center text-sm text-[var(--muted)]" role="status">Loading live seat availability…</p> : seatMapError ? <p className="py-8 text-center text-sm font-bold text-rose-700" role="alert">{seatMapError}</p> : !seatAvailability.length ? <p className="py-8 text-center text-sm text-[var(--muted)]">No seat layout has been published for this departure.</p> : <div className="mx-auto max-w-sm space-y-2" aria-label="Seat map" role="group">
+                {[...seatRows.entries()].sort(([first], [second]) => first - second).map(([rowNumber, rowSeats]) => (
+                  <div className="grid gap-2" key={rowNumber} style={{ gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))` }}>
+                    {rowSeats.map((seat) => {
+                      const unavailable = seat.status !== "available";
+                      const selected = selectedSeats.includes(seat.seat_number);
+                      const statusLabel = seat.status === "booked" ? "booked" : seat.status === "held" ? "temporarily held" : seat.status === "unavailable" ? "reserved" : selected ? "selected" : "available";
+                      return <button
+                        aria-label={`Seat ${seat.seat_number}, ${statusLabel}${seat.category === "accessible" ? ", accessible seat" : ""}`}
+                        aria-pressed={selected}
+                        className={`grid h-10 place-items-center rounded-lg text-sm font-black transition ${unavailable ? "cursor-not-allowed bg-slate-200 text-slate-400" : selected ? "bg-[var(--orange)] text-white shadow-lg shadow-orange-200" : isPreferredSeat(seat, seatAvailability, seatPreference) ? "border-2 border-amber-300 bg-amber-50 text-[var(--green-dark)] shadow-sm hover:-translate-y-0.5" : "border border-emerald-200 bg-white text-[var(--green-dark)] hover:-translate-y-0.5 hover:border-[var(--green)]"}`}
+                        disabled={unavailable}
+                        key={seat.seat_number}
+                        onClick={() => onSeatToggle(seat.seat_number)}
+                        style={{ gridColumnStart: seat.column_number }}
+                        type="button"
+                      >{seat.seat_number}</button>;
+                    })}
                   </div>
                 ))}
               </div>
+              }
             </div>
           </div>
 
@@ -986,7 +1036,7 @@ function BookingPanel({
               {seatsRemaining === 0 ? "✓ All passenger seats selected" : `Select ${seatsRemaining} more seat${seatsRemaining === 1 ? "" : "s"}`}
             </p>
             <p className="mt-3 text-xs leading-5 text-emerald-100/80">Your seats are protected when you continue to payment. No ticket is issued until payment is confirmed.</p>
-            <button className="mt-5 w-full rounded-xl bg-[var(--gold)] py-3.5 font-black text-[var(--green-dark)] transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-50" disabled={isBooking || seatsRemaining !== 0} onClick={onContinue} type="button">
+            <button className="mt-5 w-full rounded-xl bg-[var(--gold)] py-3.5 font-black text-[var(--green-dark)] transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-50" disabled={isBooking || seatMapLoading || Boolean(seatMapError) || !seatAvailability.length || seatsRemaining !== 0} onClick={onContinue} type="button">
               {isBooking ? "Confirming…" : "Continue to payment →"}
             </button>
             <button className="mt-3 w-full py-2 text-sm font-bold text-emerald-100" onClick={onCancel} type="button">Choose another journey</button>
@@ -997,10 +1047,25 @@ function BookingPanel({
   );
 }
 
-function isPreferredSeat(seat: string, preference: "Any" | "Window" | "Aisle") {
+function isPreferredSeat(seat: SeatAvailability, allSeats: SeatAvailability[], preference: "Any" | "Window" | "Aisle") {
   if (preference === "Any") return false;
-  const position = seat.slice(-1);
-  return preference === "Window" ? position === "A" || position === "D" : position === "B" || position === "C";
+  const row = allSeats.filter((item) => item.row_number === seat.row_number).sort((first, second) => first.column_number - second.column_number);
+  if (preference === "Window") return seat.column_number === row[0]?.column_number || seat.column_number === row[row.length - 1]?.column_number;
+  if (row.length < 2) return false;
+  let largestGap = 0;
+  const aisleSeats = new Set<string>();
+  for (let index = 0; index < row.length - 1; index += 1) {
+    const gap = row[index + 1].column_number - row[index].column_number;
+    if (gap > largestGap) {
+      largestGap = gap;
+      aisleSeats.clear();
+    }
+    if (gap === largestGap) {
+      aisleSeats.add(row[index].seat_number);
+      aisleSeats.add(row[index + 1].seat_number);
+    }
+  }
+  return aisleSeats.has(seat.seat_number);
 }
 
 function BookingSteps({ active }: { active: "seats" | "payment" | "ticket" }) {
@@ -1195,7 +1260,7 @@ function RouteSkeletons() {
 }
 function toTrip(item: unknown): Trip | null {
   if (!item || typeof item !== "object") return null;
-  const value = item as { id?: string; departure_at?: string; arrival_at?: string; fare_etb?: number; coach_name?: string; capacity?: number; route?: { id?: string; service_type?: ServiceType; public_code?: string; operator_name?: string; origin?: { name?: string }; destination?: { name?: string } } };
+  const value = item as { id?: string; departure_at?: string; arrival_at?: string; fare_etb?: number; coach_name?: string; capacity?: number; available_seats?: number; route?: { id?: string; service_type?: ServiceType; public_code?: string; operator_name?: string; origin?: { name?: string }; destination?: { name?: string } } };
   if (!value.id || !value.departure_at || !value.arrival_at || !value.route?.service_type || !value.route.origin?.name || !value.route.destination?.name) return null;
   const departure = new Date(value.departure_at); const arrival = new Date(value.arrival_at);
   const durationMinutes = Math.max(0, Math.round((arrival.getTime() - departure.getTime()) / 60000));
@@ -1217,7 +1282,7 @@ function toTrip(item: unknown): Trip | null {
     origin: value.route.origin.name,
     destination: value.route.destination.name,
     fare: Number(value.fare_etb ?? 0),
-    seats: value.capacity ?? 0,
+    seats: value.available_seats ?? value.capacity ?? 0,
     tag: "Operator schedule",
     coach: value.coach_name ?? "Coach",
   };

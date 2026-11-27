@@ -18,6 +18,7 @@ from .schemas import (
     SavedJourneyUpdate,
     NotificationResponse,
     OperatorTripCreate,
+    OperatorTripSeatLayoutUpdate,
     OperatorTripStatusUpdate,
     OperatorTripTrackingUpdate,
     OperatorBoardingUpdate,
@@ -100,6 +101,22 @@ def ensure_stop_id(name: str, city: str) -> str:
     if stop is None:
         raise HTTPException(status_code=500, detail="Could not prepare the route stop.")
     return stop["id"]
+
+
+def default_trip_seat_layout(capacity: int) -> list[dict]:
+    """Build a conventional 2 + aisle + 2 layout for a new coach."""
+    seats = []
+    for index in range(capacity):
+        position = index % 4
+        seats.append({
+            "seat_number": f"{index // 4 + 1}{chr(65 + position)}",
+            "row_number": index // 4 + 1,
+            "column_number": position + 1 if position < 2 else position + 2,
+            "category": "standard",
+            "is_blocked": False,
+            "blocked_reason": None,
+        })
+    return seats
 
 
 def create_booking_notifications(
@@ -192,6 +209,7 @@ def readiness() -> dict[str, str]:
         supabase = get_supabase()
         supabase.table("trips").select("id").limit(1).execute()
         supabase.table("bookings").select("payment_status").limit(1).execute()
+        supabase.table("trip_seats").select("seat_number").limit(1).execute()
     except Exception as exc:
         logger.warning("Readiness check failed for a required Supabase table or column.")
         raise HTTPException(
@@ -204,8 +222,9 @@ def readiness() -> dict[str, str]:
 @app.get("/api/v1/trips")
 def list_bookable_trips() -> list[dict]:
     """Public schedule endpoint with route and stop information for web and mobile."""
+    supabase = get_supabase()
     response = (
-        get_supabase()
+        supabase
         .table("trips")
         .select(
             "id,departure_at,arrival_at,fare_etb,coach_name,capacity,is_bookable,"
@@ -214,9 +233,31 @@ def list_bookable_trips() -> list[dict]:
         )
         .eq("is_bookable", True)
         .order("departure_at")
+        .limit(200)
         .execute()
     )
-    return response.data
+    trips = response.data or []
+    if not trips:
+        return []
+    trip_ids = [trip["id"] for trip in trips]
+    try:
+        inventory = supabase.table("trip_seats").select("trip_id,seat_number,is_blocked").in_("trip_id", trip_ids).execute().data or []
+        booked = supabase.table("bookings").select("trip_id,seat_number").in_("trip_id", trip_ids).in_("status", ["pending", "confirmed"]).execute().data or []
+        holds = supabase.table("seat_holds").select("trip_id,seat_number").in_("trip_id", trip_ids).gt("expires_at", datetime.now(timezone.utc).isoformat()).execute().data or []
+    except Exception as exc:
+        logger.warning("Public trip catalog could not load seat inventory.")
+        raise HTTPException(status_code=503, detail="Trip availability is temporarily unavailable.") from exc
+    unavailable = {(item["trip_id"], item["seat_number"]) for item in booked + holds}
+    available_by_trip: dict[str, int] = {trip_id: 0 for trip_id in trip_ids}
+    capacity_by_trip: dict[str, int] = {trip_id: 0 for trip_id in trip_ids}
+    for seat in inventory:
+        capacity_by_trip[seat["trip_id"]] += 1
+        if not seat["is_blocked"] and (seat["trip_id"], seat["seat_number"]) not in unavailable:
+            available_by_trip[seat["trip_id"]] += 1
+    for trip in trips:
+        trip["capacity"] = capacity_by_trip[trip["id"]]
+        trip["available_seats"] = available_by_trip[trip["id"]]
+    return trips
 
 
 @app.get("/api/v1/service-alerts")
@@ -243,6 +284,7 @@ def list_operator_trips() -> list[dict]:
             "live_location_label,live_latitude,live_longitude,eta_minutes,progress_percent,tracking_updated_at,"
             "route:routes(id,service_type,public_code,operator_name,"
             "origin:origin_stop_id(name,city),destination:destination_stop_id(name,city)),"
+            "trip_seats(seat_number,row_number,column_number,category,is_blocked,blocked_reason),"
         )
     try:
         response = (
@@ -372,6 +414,20 @@ def create_operator_trip(payload: OperatorTripCreate) -> dict:
             "is_bookable": True,
         }
     ).execute().data[0]
+    seat_layout = [seat.model_dump() for seat in payload.seats] if payload.seats else default_trip_seat_layout(payload.capacity)
+    try:
+        supabase.rpc("configure_trip_seat_layout", {
+            "p_trip_id": created["id"],
+            "p_seats": seat_layout,
+        }).execute()
+    except Exception as exc:
+        # Do not publish a departure without a matching, bookable seat inventory.
+        try:
+            supabase.table("trips").delete().eq("id", created["id"]).execute()
+        except Exception:
+            logger.exception("Could not remove trip %s after seat-layout setup failed.", created["id"])
+        logger.exception("Could not configure seats for new trip %s.", created["id"])
+        raise HTTPException(status_code=503, detail="Seat inventory could not be configured. The departure was not published.") from exc
     record_operator_action(
         action="trip.created",
         resource_type="trip",
@@ -379,6 +435,69 @@ def create_operator_trip(payload: OperatorTripCreate) -> dict:
         metadata={"route_code": route_code, "service_type": payload.service_type},
     )
     return created
+
+
+@app.get("/api/v1/trips/{trip_id}/seats")
+def list_trip_seat_availability(trip_id: str) -> list[dict]:
+    """Return safe seat positions and availability without rider information."""
+    supabase = get_supabase()
+    try:
+        seats = supabase.table("trip_seats").select(
+            "seat_number,row_number,column_number,category,is_blocked"
+        ).eq("trip_id", trip_id).order("row_number").order("column_number").execute().data or []
+        if not seats:
+            exists = supabase.table("trips").select("id").eq("id", trip_id).maybe_single().execute().data
+            if exists is None:
+                raise HTTPException(status_code=404, detail="Departure not found.")
+            raise HTTPException(status_code=503, detail="Seat inventory is not configured for this departure.")
+        booked = supabase.table("bookings").select("seat_number").eq("trip_id", trip_id).in_("status", ["pending", "confirmed"]).execute().data or []
+        active_holds = supabase.table("seat_holds").select("seat_number").eq("trip_id", trip_id).gt("expires_at", datetime.now(timezone.utc).isoformat()).execute().data or []
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("Seat availability could not be loaded for departure %s.", trip_id)
+        raise HTTPException(status_code=503, detail="Seat availability is temporarily unavailable.") from exc
+
+    booked_numbers = {item["seat_number"] for item in booked}
+    held_numbers = {item["seat_number"] for item in active_holds}
+    return [
+        {
+            **seat,
+            "status": "unavailable" if seat["is_blocked"] else "booked" if seat["seat_number"] in booked_numbers else "held" if seat["seat_number"] in held_numbers else "available",
+        }
+        for seat in seats
+    ]
+
+
+@app.patch("/api/v1/operator/trips/{trip_id}/seats", dependencies=[Depends(require_operator_key)])
+def configure_operator_trip_seats(trip_id: str, payload: OperatorTripSeatLayoutUpdate) -> dict:
+    """Save an operator-authored layout; the database guards occupied seats."""
+    supabase = get_supabase()
+    try:
+        supabase.rpc("configure_trip_seat_layout", {
+            "p_trip_id": trip_id,
+            "p_seats": [seat.model_dump() for seat in payload.seats],
+        }).execute()
+    except Exception as exc:
+        reason = str(exc).lower()
+        if "trip not found" in reason:
+            raise HTTPException(status_code=404, detail="Departure not found.") from exc
+        if any(term in reason for term in ("cannot be removed", "cannot be moved", "cannot be blocked", "must be unique", "invalid seat details", "unique constraint", "duplicate key")):
+            raise HTTPException(status_code=409, detail="The layout conflicts with an active booking or hold, or contains duplicate seat numbers or positions.") from exc
+        logger.warning("Operator seat layout update failed for departure %s.", trip_id)
+        raise HTTPException(status_code=503, detail="Seat inventory is temporarily unavailable.") from exc
+    record_operator_action(
+        action="trip.seat_layout_updated",
+        resource_type="trip",
+        resource_id=trip_id,
+        metadata={
+            "seat_count": len(payload.seats),
+            "blocked_count": sum(seat.is_blocked for seat in payload.seats),
+            "blocked_seats": ", ".join(f"{seat.seat_number}:{seat.blocked_reason}" for seat in payload.seats if seat.is_blocked),
+            "accessible_seats": ", ".join(seat.seat_number for seat in payload.seats if seat.category == "accessible"),
+        },
+    )
+    return {"trip_id": trip_id, "seat_count": len(payload.seats), "blocked_count": sum(seat.is_blocked for seat in payload.seats)}
 
 
 @app.patch(

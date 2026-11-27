@@ -1018,14 +1018,16 @@
 .seatControlTitle b { color: #173a2d; font-size: 12px; }
 .seatControlTitle small { margin-top: 2px; color: #7b8982; font-size: 9px; }
 .driverBadge { border-radius: 7px; padding: 5px 7px; background: #e3eee8; color: #446357; font-size: 8px; font-weight: 900; }
-.seatMap { display: grid; grid-template-columns: repeat(4, 32px); justify-content: center; gap: 7px 6px; max-height: 210px; margin: 15px 0; overflow-y: auto; }
+.seatMap { display: grid; grid-template-columns: repeat(5, 32px); justify-content: center; gap: 7px 6px; max-height: 210px; margin: 15px 0; overflow: auto; }
 .seatMap > span { display: grid; place-items: center; width: 32px; height: 28px; border: 1px solid #cbdcd3; border-radius: 8px 8px 5px 5px; background: #fff; color: #496459; font-size: 8px; font-weight: 900; }
 .seatMap > span[data-aisle="true"] { margin-left: 11px; }
 .seatMap > .seatOccupied { border-color: #087444; background: #087444; color: #fff; }
+.seatMap > .seatBlocked { border-color: #9aa6a0; background: #dce2de; color: #56635c; }
 .seatLegend { justify-content: center; gap: 15px; color: #66776f; font-size: 8px; font-weight: 700; }
 .seatLegend span { display: flex; align-items: center; gap: 5px; }
 .seatLegend i { width: 9px; height: 9px; border: 1px solid #bfcfc7; border-radius: 3px; background: #fff; }
 .seatLegend .occupiedLegend { border-color: #087444; background: #087444; }
+.seatLegend .blockedLegend { border-color: #9aa6a0; background: #dce2de; }
 .manifestList { min-width: 0; flex: 1; }
 .manifestSearch { display: flex; align-items: center; gap: 7px; height: 38px; border: 1px solid #dce7e1; border-radius: 10px; padding: 0 12px; background: #fff; color: #517065; }
 .manifestSearch input { width: 100%; border: 0; outline: 0; color: #244336; font: inherit; font-size: 10px; }

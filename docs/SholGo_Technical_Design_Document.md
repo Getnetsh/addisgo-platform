@@ -116,7 +116,7 @@ Numeric targets below are initial engineering objectives for staging and pilot; 
 | `apps/mobile/src/mobile/types.ts` | UI/shared mobile types. | Prefer generated/shared API contract types. |
 | `packages/types/src/index.ts` | Cross-client domain interfaces. | Current manually maintained TypeScript shapes; generate or contract-test against API schemas. |
 | `packages/ui/src/index.ts` | Shared UI tokens/content. | Does not replace platform-specific accessibility validation. |
-| `supabase/migrations/` | Ordered SQL schema and policy changes. | 17 migrations in current inventory; never rewrite applied production files. |
+| `supabase/migrations/` | Ordered SQL schema and policy changes. | 18 migrations in current inventory; never rewrite applied production files. |
 | `supabase/config.toml`, `supabase/seed.sql` | Local Supabase configuration and sample data. | Seed must remain synthetic and must never be applied to production. |
 | `scripts/seed_live_preview.py` | Preview schedule seeding helper. | Run only against an explicitly approved non-production project. |
 
@@ -234,7 +234,8 @@ The repository documents a demo OTP `1234` for local development. This is not pr
 | `routes` | City/intercity type, code, origin/destination stop IDs, operator name. | Public SELECT. Current operator trip create upserts route by public code; authorize route ownership before reuse/update. |
 | `trips` | Route, departure/arrival, fare_etb, coach, capacity, bookability; later journey status, GPS, ETA, progress, freshness. | New migration removes the broad direct public SELECT and grants; public API catalog omits tracking fields, while rider tracking checks booking ownership. Verify all deployed grants and policies after migration. |
 | `bookings` | Reference, rider, trip, seat, passenger data, total, booking status, payment status, boarding status and timestamps. | Unique `(trip_id, seat_number)` applies to all records, including cancelled rows; may prevent rebooking a canceled seat. API uses service role. New payment-status migration defaults existing rows to `unverified`; only verified payment may enter the boarding flow. |
-| `seat_holds` | Trip, normalized seat, passenger, unique token, expiry. | Holds protected by RLS; hold RPC uses advisory transaction lock; no explicit execute grant inventory in checked-in SQL. |
+| `seat_holds` | Trip, normalized seat, passenger, unique token, expiry. | Holds protected by RLS; hold RPC uses an advisory transaction lock and can be executed only by the service role. |
+| `trip_seats` | Per-trip seat label, row/column position, category, blocked state and operator reason. | RLS enabled with no direct client policy; the API returns only status/position. Database RPC protects seats attached to active bookings or holds and lets the service role update layout. |
 | `notifications` | Rider/operator audience, optional recipient, kind/text, booking/trip refs, read timestamp. | Rider own-read policy; API writes as service role. No outbox/delivery status. |
 | `service_alerts` | Route/type scope, severity, text, active flag, timestamps. | Public SELECT of active alerts; no edit/deactivate API and no expiry field yet. |
 | `saved_journeys` | Rider, key, JSON snapshot, alerts flag. | Own SELECT policy; API is owner-filtered. Validate JSON size/schema and avoid arbitrary PII. |
@@ -294,14 +295,16 @@ Before production payments and multi-operator onboarding, add reviewed migration
 | Method and path | Auth | Purpose | Important behavior / concern |
 |---|---|---|---|
 | `GET /api/v1/health` | Public | API liveness. | Confirms only that the API process responds; does not prove database readiness. |
-| `GET /api/v1/ready` | Public | Check Supabase `trips` connectivity and the `bookings.payment_status` column required by boarding. | Returns 503 if database connectivity or required schema is unavailable; expose through deployment readiness checks. |
-| `GET /api/v1/trips` | Public | List bookable trip catalog and related route/stop fields. | Allowlisted schedule only; live tracking fields are served only through owner-checked booking tracking. |
+| `GET /api/v1/ready` | Public | Check Supabase `trips`, `bookings.payment_status`, and `trip_seats`. | Returns 503 if database connectivity or required schema is unavailable; expose through deployment readiness checks. |
+| `GET /api/v1/trips` | Public | List bookable trip catalog and related route/stop fields, with current available-seat counts. | Counts exclude booked, held, and operator-blocked seats; bounded to 200 trips. Live tracking fields are served only through owner-checked booking tracking. |
+| `GET /api/v1/trips/{trip_id}/seats` | Public | Return the configured seat position and available, booked, held, or unavailable status for every seat. | Booked/held/blocked seats remain visible but cannot be selected. Contains no rider data or private block reason; status is advisory until the hold RPC succeeds. |
 | `GET /api/v1/service-alerts` | Public | List active notices, up to 50. | Active-only DB policy; expiry/target audience still needed. |
-| `GET /api/v1/operator/trips` | Shared operator key | Operator trips and nested booking manifest, latest 50. | Includes passenger name/phone; require per-operator/trip scope, pagination, and audit read events if policy requires. |
+| `GET /api/v1/operator/trips` | Shared operator key | Operator trips, seat layout, and nested booking manifest, latest 50. | Includes passenger name/phone; require per-operator/trip scope, pagination, and audit read events if policy requires. |
 | `GET /api/v1/operator/notifications` | Shared operator key | Operator inbox. | One shared audience; assignment/roles not supported. |
 | `POST /api/v1/operator/notifications/{id}/read` | Shared operator key | Mark operator notification read. | Actor identity absent. |
 | `GET /api/v1/operator/audit-log` | Shared operator key | Latest 100 audit records. | Fixed limit; no filtering/pagination; access shared. |
-| `POST /api/v1/operator/trips` | Shared operator key | Upsert route/stops and create trip. | Multi-query write is not atomic; route upsert by code can alter/reuse another route. |
+| `POST /api/v1/operator/trips` | Shared operator key | Upsert route/stops, create trip, and configure its seat layout. | Multi-query write is not atomic; route upsert by code can alter/reuse another route. |
+| `PATCH /api/v1/operator/trips/{id}/seats` | Shared operator key | Configure labels, row/column arrangement, accessible category, and withheld seats with maintenance/company/accessibility/other reasons. | Database rejects removing/moving/withholding a seat tied to an active booking or hold; action is audited. Riders only receive the unavailable status. |
 | `PATCH /api/v1/operator/trips/{id}/status` | Shared operator key | Pause or reopen booking. | Does not check departure state or notify booked riders. |
 | `PATCH /api/v1/operator/trips/{id}/tracking` | Shared operator key | Status, label, ETA, progress, optional coordinates. | Updates row then best-effort creates inbox notifications; no rate/freshness/outbox control. |
 | `POST /api/v1/operator/service-alerts` | Shared operator key | Publish alert; best-effort saved-route notices. | No update/resolve route, expiry, or notification outbox. |
@@ -429,13 +432,15 @@ The paths above are target design guidance and are not claims that endpoints alr
 1. Client retrieves seat availability for one trip; availability is advisory until a hold succeeds.
 2. Client normalizes seat label (trim + uppercase) and posts trip ID plus seat.
 3. API validates authenticated rider, trip bookability, departure cutoff, seat within coach/capacity map, and rate limit.
-4. PostgreSQL `hold_seat` RPC takes transaction-scoped advisory lock on trip+normalized seat, removes expired holds, rejects active booking, and upserts a hold only if expired or same rider.
+4. PostgreSQL `hold_seat` RPC takes transaction-scoped advisory lock on trip+normalized seat, verifies the seat exists and is not operator-blocked, removes expired holds, rejects active booking, and upserts a hold only if expired or same rider.
 5. Unique `(trip_id, seat_number)` on `seat_holds` prevents two current hold rows; five-minute expiry is returned.
 6. Client starts a visible countdown and refreshes seat state when another rider wins. It never assumes hold if API timed out; query/retry with idempotency key.
 7. Release hold on explicit cancel; expire through DB function/cleanup schedule. Cleanup must not delete non-expired hold and must be safe across replicas.
 8. Booking finalization consumes exact hold token, exact rider, trip, seat, and unexpired timestamp in the same transaction as payment confirmation.
 
 **Current gap:** hold is optional on `POST /bookings`; there is a separate availability race between hold verification and booking insert because those operations are not one transaction. Target must close it with a single SQL function/RPC or transaction boundary.
+
+`trip_seats` stores each departure's label and visual position, with an optional standard/accessibility category and operator-only block reason (`maintenance`, `company`, `accessibility`, or `other`). Riders see booked and held seats as disabled, and blocked seats as unavailable without the internal reason. Operators configure rows with comma-separated positions and `-` aisle/empty cells; seat labels and positions can be changed before use. The database refuses to remove, move, or block a seat with a pending/confirmed booking or active hold. Existing trips are backfilled in a 2 + aisle + 2 pattern. Apply migration `20261127000004_trip_seat_inventory.sql` before deploying this API. The seat map is deliberately advisory; PostgreSQL's hold RPC makes the final availability decision.
 
 ## Booking and checkout (target)
 

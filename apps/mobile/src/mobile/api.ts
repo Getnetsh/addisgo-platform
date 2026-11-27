@@ -11,6 +11,7 @@ type ApiTrip = {
   fare_etb: number;
   coach_name: string;
   capacity: number;
+  available_seats?: number;
   route?: {
     id?: string;
     service_type?: string;
@@ -19,6 +20,14 @@ type ApiTrip = {
     origin?: { name?: string; city?: string };
     destination?: { name?: string; city?: string };
   };
+};
+
+export type TripSeatAvailability = {
+  seat_number: string;
+  row_number: number;
+  column_number: number;
+  category: "standard" | "accessible";
+  status: "available" | "booked" | "held" | "unavailable";
 };
 
 export type RemoteTrip = {
@@ -180,12 +189,18 @@ export async function loadTrips(): Promise<RemoteTrip[]> {
       departureAt: trip.departure_at,
       duration: duration(trip.departure_at, trip.arrival_at),
       arrivalAt: trip.arrival_at,
-      seats: trip.capacity,
+      seats: trip.available_seats ?? trip.capacity,
       from: origin,
       to: destination,
       service: route.service_type === "city" ? "city" : "long",
     };
   });
+}
+
+export async function loadTripSeatAvailability(tripId: string): Promise<TripSeatAvailability[]> {
+  const response = await fetch(`${requireApiUrl()}/trips/${encodeURIComponent(tripId)}/seats`);
+  if (!response.ok) throw new Error(await errorMessage(response, "Seat availability could not be loaded."));
+  return response.json();
 }
 
 export async function loadServiceAlerts(): Promise<ServiceAlert[]> {

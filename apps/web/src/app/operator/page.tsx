@@ -39,6 +39,15 @@ type Trip = {
     boarded_at?: string;
     created_at?: string;
   }[];
+  trip_seats?: SeatLayoutEntry[];
+};
+type SeatLayoutEntry = {
+  seat_number: string;
+  row_number: number;
+  column_number: number;
+  category: "standard" | "accessible";
+  is_blocked: boolean;
+  blocked_reason: "maintenance" | "company" | "accessibility" | "other" | null;
 };
 type Form = {
   route_code: string;
@@ -52,7 +61,6 @@ type Form = {
   departure_at: string;
   arrival_at: string;
   fare_etb: string;
-  capacity: string;
 };
 type AlertForm = {
   route_id: string;
@@ -107,7 +115,6 @@ const initialForm: Form = {
   departure_at: "",
   arrival_at: "",
   fare_etb: "",
-  capacity: "30",
 };
 const initialAlertForm: AlertForm = {
   route_id: "",
@@ -133,6 +140,7 @@ export default function OperatorDashboard() {
   const [alerting, setAlerting] = useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [savingSeatLayout, setSavingSeatLayout] = useState(false);
   const [publishingAlert, setPublishingAlert] = useState(false);
   const [publishingTracking, setPublishingTracking] = useState(false);
   const [sharingLiveLocation, setSharingLiveLocation] = useState(false);
@@ -147,6 +155,12 @@ export default function OperatorDashboard() {
   const [updatingTrip, setUpdatingTrip] = useState<string | null>(null);
   const [manifestTripId, setManifestTripId] = useState("");
   const [manifestSearch, setManifestSearch] = useState("");
+  const [seatLayoutText, setSeatLayoutText] = useState("");
+  const [blockedSeatText, setBlockedSeatText] = useState("");
+  const [accessibleSeatText, setAccessibleSeatText] = useState("");
+  const [newTripSeatLayoutText, setNewTripSeatLayoutText] = useState(defaultSeatLayoutText(30));
+  const [newTripBlockedSeatText, setNewTripBlockedSeatText] = useState("");
+  const [newTripAccessibleSeatText, setNewTripAccessibleSeatText] = useState("");
   const [updatingBooking, setUpdatingBooking] = useState<string | null>(null);
   const [ticketReference, setTicketReference] = useState("");
   const [ticketCheck, setTicketCheck] = useState<{ tone: "valid" | "warning" | "error"; message: string; bookingId?: string } | null>(null);
@@ -257,6 +271,8 @@ export default function OperatorDashboard() {
   }, [trips]);
   const verifiedPaymentsTotal = routePerformance.reduce((total, route) => total + route.verifiedPaymentTotal, 0);
   const manifestTrip = trips.find((trip) => trip.id === manifestTripId) ?? trips[0];
+  const manifestSeats = manifestTrip?.trip_seats ?? [];
+  const seatMapColumnCount = Math.max(5, ...manifestSeats.map((seat) => seat.column_number));
   const isAfterDeparture = Boolean(manifestTrip && Date.parse(manifestTrip.departure_at) <= Date.now());
   const manifestBookings = useMemo(() => {
     const needle = manifestSearch.trim().toLowerCase();
@@ -270,13 +286,18 @@ export default function OperatorDashboard() {
       ].join(" ").toLowerCase().includes(needle))
       .sort((first, second) => (first.seat_number ?? "").localeCompare(second.seat_number ?? "", undefined, { numeric: true }));
   }, [manifestSearch, manifestTrip]);
-  const manifestSeats = useMemo(() => buildSeatLabels(manifestTrip?.capacity ?? 0), [manifestTrip?.capacity]);
   const activeManifestBookings = (manifestTrip?.bookings ?? []).filter((booking) => booking.status !== "cancelled");
   const checkedInCount = activeManifestBookings.filter((booking) => booking.boarding_status === "checked_in" || booking.boarding_status === "boarded").length;
   const boardedCount = activeManifestBookings.filter((booking) => booking.boarding_status === "boarded").length;
   const occupiedSeatNumbers = new Set((manifestTrip?.bookings ?? [])
     .filter((booking) => booking.status !== "cancelled")
     .map((booking) => booking.seat_number));
+
+  useEffect(() => {
+    setSeatLayoutText(manifestTrip ? serializeSeatLayout(manifestTrip.trip_seats ?? []) : "");
+    setBlockedSeatText(manifestTrip ? serializeBlockedSeats(manifestTrip.trip_seats ?? []) : "");
+    setAccessibleSeatText(manifestTrip ? serializeAccessibleSeats(manifestTrip.trip_seats ?? []) : "");
+  }, [manifestTripId, trips]);
 
   async function loadTrips(operatorKey = key) {
     if (!operatorKey) return;
@@ -402,19 +423,24 @@ export default function OperatorDashboard() {
     setSaving(true);
     setNotice("");
     try {
+      const seats = parseSeatLayout(newTripSeatLayoutText, newTripBlockedSeatText, newTripAccessibleSeatText);
       const response = await fetch(`${apiUrl}/operator/trips`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Operator-Key": key },
         body: JSON.stringify({
           ...form,
           fare_etb: Number(form.fare_etb),
-          capacity: Number(form.capacity),
+          capacity: seats.length,
+          seats,
         }),
       });
       const body = await response.json();
       if (!response.ok)
         throw new Error(body.detail ?? "Could not create the trip.");
       setForm(initialForm);
+      setNewTripSeatLayoutText(defaultSeatLayoutText(30));
+      setNewTripBlockedSeatText("");
+      setNewTripAccessibleSeatText("");
       setAdding(false);
       setNotice("Live trip created. It is now available in SholGo.");
       await loadTrips();
@@ -424,6 +450,28 @@ export default function OperatorDashboard() {
       );
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function saveTripSeatLayout() {
+    if (!manifestTrip) return;
+    setSavingSeatLayout(true);
+    setNotice("");
+    try {
+      const seats = parseSeatLayout(seatLayoutText, blockedSeatText, accessibleSeatText);
+      const response = await fetch(`${apiUrl}/operator/trips/${manifestTrip.id}/seats`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", "X-Operator-Key": key },
+        body: JSON.stringify({ seats }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail ?? "Could not save the seat layout.");
+      setNotice("Seat layout and unavailable seats saved.");
+      await loadTrips();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not save the seat layout.");
+    } finally {
+      setSavingSeatLayout(false);
     }
   }
 
@@ -904,7 +952,17 @@ export default function OperatorDashboard() {
                 <Field label="Departure time" value={form.departure_at} onChange={(value) => update("departure_at", value)} type="datetime-local" />
                 <Field label="Arrival time" value={form.arrival_at} onChange={(value) => update("arrival_at", value)} type="datetime-local" />
                 <Field label="Fare (ETB)" value={form.fare_etb} onChange={(value) => update("fare_etb", value)} type="number" placeholder="12" />
-                <Field label="Seat capacity" value={form.capacity} onChange={(value) => update("capacity", value)} type="number" />
+                <label className={styles.field}>Seat rows · one row per line
+                  <textarea onChange={(event) => setNewTripSeatLayoutText(event.target.value)} placeholder="1A, 1B, -, 1C, 1D" rows={5} value={newTripSeatLayoutText} />
+                  <small>Comma-separate seats in each row. Use “-” for an aisle or empty position. Capacity is counted from the seat labels.</small>
+                </label>
+                <label className={styles.field}>Seats unavailable to riders
+                  <textarea onChange={(event) => setNewTripBlockedSeatText(event.target.value)} placeholder="1C:maintenance, 2D:company" rows={3} value={newTripBlockedSeatText} />
+                  <small>Optional. Add seat:reason entries, using maintenance, company, accessibility, or other.</small>
+                </label>
+                <label className={styles.field}>Accessible seats (optional, comma separated)
+                  <input onChange={(event) => setNewTripAccessibleSeatText(event.target.value)} placeholder="1A, 2A" value={newTripAccessibleSeatText} />
+                </label>
               </div>
               <div className={styles.formActions}>
                 <button className={styles.cancelButton} onClick={() => setAdding(false)} type="button">Cancel</button>
@@ -1088,10 +1146,22 @@ export default function OperatorDashboard() {
               <div className={styles.manifestBody}>
                 <div className={styles.seatControl}>
                   <div className={styles.seatControlTitle}><span><b>Seat control</b><small>{manifestTrip.coach_name}</small></span><span className={styles.driverBadge}>DRIVER</span></div>
-                  <div className={styles.seatMap}>
-                    {manifestSeats.map((seat, index) => <span className={occupiedSeatNumbers.has(seat) ? styles.seatOccupied : ""} data-aisle={index % 4 === 2 ? "true" : undefined} key={seat}>{seat}</span>)}
+                  <div className={styles.seatMap} style={{ gridTemplateColumns: `repeat(${seatMapColumnCount}, 32px)` }} aria-label="Departure seat map">
+                    {manifestSeats.map((seat) => <span className={occupiedSeatNumbers.has(seat.seat_number) ? styles.seatOccupied : seat.is_blocked ? styles.seatBlocked : ""} key={seat.seat_number} style={{ gridColumnStart: seat.column_number, gridRowStart: seat.row_number }} title={`${seat.seat_number}: ${occupiedSeatNumbers.has(seat.seat_number) ? "booked" : seat.is_blocked ? `unavailable (${seat.blocked_reason})` : "available"}`}>{seat.seat_number}</span>)}
                   </div>
-                  <div className={styles.seatLegend}><span><i /> Available</span><span><i className={styles.occupiedLegend} /> Booked</span></div>
+                  <div className={styles.seatLegend}><span><i /> Available</span><span><i className={styles.occupiedLegend} /> Booked</span><span><i className={styles.blockedLegend} /> Unavailable</span></div>
+                  <label className={styles.field}>Seat rows
+                    <textarea onChange={(event) => setSeatLayoutText(event.target.value)} rows={5} value={seatLayoutText} />
+                    <small>One row per line. Separate seat labels with commas; use “-” for an aisle or empty position.</small>
+                  </label>
+                  <label className={styles.field}>Withheld seats
+                    <textarea onChange={(event) => setBlockedSeatText(event.target.value)} placeholder="1C:maintenance, 2D:company" rows={2} value={blockedSeatText} />
+                    <small>Reasons: maintenance, company, accessibility, or other. Riders only see “Unavailable.”</small>
+                  </label>
+                  <label className={styles.field}>Accessible seats
+                    <input onChange={(event) => setAccessibleSeatText(event.target.value)} placeholder="1A, 2A" value={accessibleSeatText} />
+                  </label>
+                  <button className={styles.secondaryButton} disabled={savingSeatLayout || !key} onClick={() => void saveTripSeatLayout()} type="button">{savingSeatLayout ? "Saving seats…" : "Save seat layout"}</button>
                 </div>
                 <div className={styles.manifestList}>
                   <label className={styles.manifestSearch}><span aria-hidden="true">⌕</span><input aria-label="Search manifest" onChange={(event) => setManifestSearch(event.target.value)} placeholder="Search passenger, seat or reference…" value={manifestSearch} /></label>
@@ -1238,14 +1308,8 @@ export default function OperatorDashboard() {
                 />
               </label>
               <label>
-                <small>CAPACITY</small>
-                <input
-                  min="1"
-                  onChange={(event) => update("capacity", event.target.value)}
-                  placeholder="e.g. 50"
-                  type="number"
-                  value={form.capacity}
-                />
+                <small>SEATS IN LAYOUT</small>
+                <input readOnly value={countSeatLayout(newTripSeatLayoutText)} />
               </label>
             </div>
             <button className={styles.stripButton} onClick={() => setAdding(true)} type="button">
@@ -1267,12 +1331,84 @@ function ManifestMetric({ label, value }: { label: string; value: string }) {
   return <div><span>{label}</span><strong>{value}</strong></div>;
 }
 
-function buildSeatLabels(capacity: number) {
-  return Array.from({ length: capacity }, (_, index) => {
-    const row = Math.floor(index / 4) + 1;
-    const letter = ["A", "B", "C", "D"][index % 4];
-    return `${row}${letter}`;
+function defaultSeatLayoutText(capacity: number) {
+  const rows: string[] = [];
+  for (let start = 0; start < capacity; start += 4) {
+    const row = Math.floor(start / 4) + 1;
+    const count = Math.min(4, capacity - start);
+    const labels = Array.from({ length: count }, (_, index) => `${row}${String.fromCharCode(65 + index)}`);
+    rows.push(count > 2 ? [...labels.slice(0, 2), "-", ...labels.slice(2)].join(", ") : labels.join(", "));
+  }
+  return rows.join("\n");
+}
+
+function countSeatLayout(layout: string) {
+  return layout.split(/\r?\n/).flatMap((row) => row.split(",")).filter((seat) => seat.trim() && !["-", "_"].includes(seat.trim())).length;
+}
+
+function parseSeatLayout(layoutText: string, blockedText: string, accessibleText = ""): SeatLayoutEntry[] {
+  const seats: SeatLayoutEntry[] = [];
+  const labels = new Set<string>();
+  const rows = layoutText.split(/\r?\n/).map((line) => line.split(",").map((cell) => cell.trim())).filter((row) => row.some((cell) => cell && cell !== "-" && cell !== "_"));
+  if (!rows.length || rows.length > 100) throw new Error("Add at least one seat row and no more than 100 rows.");
+  rows.forEach((row, rowIndex) => {
+    if (row.length > 8) throw new Error(`Row ${rowIndex + 1} has more than eight positions.`);
+    row.forEach((seatNumber, index) => {
+      if (!seatNumber || seatNumber === "-" || seatNumber === "_") return;
+      const normalized = seatNumber.toUpperCase();
+      if (normalized.length > 8) throw new Error(`Seat label ${normalized} is too long.`);
+      if (labels.has(normalized)) throw new Error(`Seat label ${normalized} appears more than once.`);
+      labels.add(normalized);
+      seats.push({
+        seat_number: normalized,
+        row_number: rowIndex + 1,
+        column_number: index + 1,
+        category: "standard",
+        is_blocked: false,
+        blocked_reason: null,
+      });
+    });
   });
+  if (!seats.length || seats.length > 100) throw new Error("A seat layout must have between 1 and 100 seats.");
+
+  const reasons = new Map<string, SeatLayoutEntry["blocked_reason"]>();
+  for (const entry of blockedText.split(/[,;\n]/).map((part) => part.trim()).filter(Boolean)) {
+    const [rawSeat, rawReason, ...extra] = entry.split(":").map((part) => part.trim());
+    const seatNumber = rawSeat?.toUpperCase();
+    const reason = rawReason?.toLowerCase();
+    if (extra.length || !seatNumber || !reason || !["maintenance", "company", "accessibility", "other"].includes(reason)) {
+      throw new Error(`Use SEAT:REASON for unavailable seats, such as 1C:maintenance or 2D:company.`);
+    }
+    if (!labels.has(seatNumber)) throw new Error(`Unavailable seat ${seatNumber} is not in the layout.`);
+    if (reasons.has(seatNumber)) throw new Error(`Seat ${seatNumber} has more than one unavailable reason.`);
+    reasons.set(seatNumber, reason as SeatLayoutEntry["blocked_reason"]);
+  }
+  const accessible = new Set(accessibleText.split(/[,;\n]/).map((seat) => seat.trim().toUpperCase()).filter(Boolean));
+  for (const seatNumber of accessible) {
+    if (!labels.has(seatNumber)) throw new Error(`Accessible seat ${seatNumber} is not in the layout.`);
+  }
+  return seats.map((seat) => {
+    const reason = reasons.get(seat.seat_number) ?? null;
+    return { ...seat, category: accessible.has(seat.seat_number) ? "accessible" : "standard", is_blocked: reason !== null, blocked_reason: reason };
+  });
+}
+
+function serializeSeatLayout(seats: SeatLayoutEntry[]) {
+  const rowNumbers = Array.from(new Set(seats.map((seat) => seat.row_number))).sort((first, second) => first - second);
+  return rowNumbers.map((rowNumber) => {
+    const rowSeats = seats.filter((seat) => seat.row_number === rowNumber);
+    const maxColumn = Math.max(...rowSeats.map((seat) => seat.column_number));
+    const cells = Array.from({ length: maxColumn }, (_, index) => rowSeats.find((seat) => seat.column_number === index + 1)?.seat_number ?? "-");
+    return cells.join(", ");
+  }).join("\n");
+}
+
+function serializeBlockedSeats(seats: SeatLayoutEntry[]) {
+  return seats.filter((seat) => seat.is_blocked).map((seat) => `${seat.seat_number}:${seat.blocked_reason ?? "other"}`).join(", ");
+}
+
+function serializeAccessibleSeats(seats: SeatLayoutEntry[]) {
+  return seats.filter((seat) => seat.category === "accessible").map((seat) => seat.seat_number).join(", ");
 }
 
 function maskPhone(phone?: string) {

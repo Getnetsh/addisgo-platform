@@ -29,6 +29,7 @@ import {
   loadRiderProfile,
   loadSavedJourneys,
   loadServiceAlerts,
+  loadTripSeatAvailability,
   loadSupportRequests,
   loadTrips,
   markNotificationRead,
@@ -41,6 +42,7 @@ import {
   type SavedJourney,
   type ServiceAlert,
   type SupportRequest,
+  type TripSeatAvailability,
   updateRiderProfile,
   type RiderProfile,
   uploadRiderAvatar,
@@ -83,10 +85,8 @@ import {
   riderProfileKey,
   notificationsKey,
   notificationSettingsKey,
-  occupiedSeats,
   riderKey,
   savedPlacesKey,
-  seats,
   ticketsKey,
 } from "../src/mobile/data";
 import {
@@ -204,6 +204,9 @@ export default function Home() {
   const [signInVisible, setSignInVisible] = useState(false);
   const [selectedTrip, setSelectedTrip] = useState<Trip | null>(null);
   const [selectedSeats, setSelectedSeats] = useState<string[]>([]);
+  const [seatAvailability, setSeatAvailability] = useState<TripSeatAvailability[]>([]);
+  const [seatMapLoading, setSeatMapLoading] = useState(false);
+  const [seatMapError, setSeatMapError] = useState("");
   const [seatHolds, setSeatHolds] = useState<
     Record<string, { token: string; expiresAt: string }>
   >({});
@@ -1122,8 +1125,24 @@ export default function Home() {
     void clearSeatHold();
     setSelectedTrip(trip);
     setSelectedSeats([]);
+    void loadSeatMap(trip);
     if (!signedIn) setSignInVisible(true);
     else setTab("Bookings");
+  }
+
+  async function loadSeatMap(trip: Trip) {
+    setSeatMapLoading(true);
+    setSeatMapError("");
+    setSeatAvailability([]);
+    try {
+      const isRemoteTrip = remoteTrips.some((item) => item.id === trip.id);
+      if (!isRemoteTrip || !isApiConfigured()) throw new Error("Live seat selection is available when this departure is connected.");
+      setSeatAvailability(await loadTripSeatAvailability(trip.id));
+    } catch (error) {
+      setSeatMapError(error instanceof Error ? error.message : "Seat availability could not be loaded.");
+    } finally {
+      setSeatMapLoading(false);
+    }
   }
 
   function rebookTicket(ticket: Ticket) {
@@ -1144,6 +1163,7 @@ export default function Home() {
     setPassengers(Math.max(1, seat.split(",").length));
     setSelectedTrip(trip);
     setSelectedSeats([]);
+    void loadSeatMap(trip);
     setTab("Bookings");
   }
 
@@ -1232,6 +1252,10 @@ export default function Home() {
 
   async function selectSeat(seat: string) {
     if (!selectedTrip || holdingSeat) return;
+    if (seatAvailability.find((item) => item.seat_number === seat)?.status !== "available") {
+      Alert.alert("Seat unavailable", "Choose a seat marked available on this departure.");
+      return;
+    }
     if (hasDeparturePassed(selectedTrip)) {
       Alert.alert(
         "Departure time passed",
@@ -1249,6 +1273,7 @@ export default function Home() {
         });
       }
       setSelectedSeats((current) => current.filter((item) => item !== seat));
+      void loadSeatMap(selectedTrip);
       return;
     }
     if (selectedSeats.length >= passengers) {
@@ -1288,6 +1313,7 @@ export default function Home() {
         "Seat unavailable",
         error instanceof Error ? error.message : "Please choose another seat.",
       );
+      void loadSeatMap(selectedTrip);
     } finally {
       setHoldingSeat(false);
     }
@@ -1904,6 +1930,9 @@ export default function Home() {
         offset,
       };
     });
+    const seatRows = new Map<number, TripSeatAvailability[]>();
+    for (const seat of seatAvailability) seatRows.set(seat.row_number, [...(seatRows.get(seat.row_number) ?? []), seat]);
+    const seatMapColumnCount = Math.max(5, ...seatAvailability.map((seat) => seat.column_number));
     return (
       <View style={styles.screenPadding}>
         <Text style={styles.screenTitle}>Choose your seat</Text>
@@ -2027,7 +2056,8 @@ export default function Home() {
           <View style={styles.legend}>
             <Legend color={green} label="Selected" />
             <Legend color="#FFFFFF" label="Available" />
-            <Legend color="#D6DED9" label="Taken" />
+            <Legend color="#D6DED9" label="Booked or held" />
+            <Legend color="#ADB8B1" label="Unavailable" />
           </View>
           <View style={styles.seatSelectionProgress}>
             <View style={styles.seatSelectionProgressCopy}>
@@ -2045,36 +2075,36 @@ export default function Home() {
               />
             </View>
           </View>
-          <View style={styles.seatGrid}>
-            {seats.map((seat, index) => (
-              <Pressable
-                key={seat}
-                disabled={occupiedSeats.has(seat) || holdingSeat || departurePassed}
-                onPress={() => void selectSeat(seat)}
-                style={[
-                  styles.seat,
-                  index % 4 === 2 && styles.aisleSpace,
-                  occupiedSeats.has(seat) && styles.seatTaken,
-                  departurePassed && styles.seatTimeUnavailable,
-                  accessibilitySettings.prioritySeating &&
-                    seat.startsWith("1") &&
-                    !occupiedSeats.has(seat) &&
-                    styles.seatPriority,
-                  selectedSeats.includes(seat) && styles.seatSelected,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.seatText,
-                    occupiedSeats.has(seat) && styles.seatTextTaken,
-                    selectedSeats.includes(seat) && styles.seatTextSelected,
-                  ]}
-                >
-                  {seat}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
+          {seatMapLoading ? <ActivityIndicator color={green} /> : seatMapError ? <Text style={styles.seatMapMessage}>{seatMapError}</Text> : seatAvailability.length ? <View style={styles.seatGrid}>
+            {[...seatRows.entries()].sort(([first], [second]) => first - second).map(([rowNumber, rowSeats]) => {
+              const seatsByColumn = new Map(rowSeats.map((seat) => [seat.column_number, seat]));
+              return <View key={rowNumber} style={styles.seatMapRow}>
+                {Array.from({ length: seatMapColumnCount }, (_, index) => {
+                  const column = index + 1;
+                  const seat = seatsByColumn.get(column);
+                  if (!seat) return <View key={`empty-${rowNumber}-${column}`} style={column === 3 ? styles.seatMapAisle : styles.seatMapEmpty} />;
+                  const unavailable = seat.status !== "available";
+                  const selected = selectedSeats.includes(seat.seat_number);
+                  const seatStatus = seat.status === "booked" ? "booked" : seat.status === "held" ? "temporarily held" : seat.status === "unavailable" ? "reserved" : selected ? "selected" : "available";
+                  return <Pressable
+                    accessibilityLabel={`Seat ${seat.seat_number}, ${seatStatus}${seat.category === "accessible" ? ", accessible seat" : ""}`}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: unavailable || holdingSeat || departurePassed, selected }}
+                    disabled={unavailable || holdingSeat || departurePassed}
+                    key={seat.seat_number}
+                    onPress={() => void selectSeat(seat.seat_number)}
+                    style={[
+                      styles.seat,
+                      unavailable && styles.seatTaken,
+                      (accessibilitySettings.prioritySeating && seat.row_number === 1 || seat.category === "accessible") && !unavailable && styles.seatPriority,
+                      selected && styles.seatSelected,
+                      { width: seatMapColumnCount > 6 ? "10%" : "16%" },
+                    ]}
+                  ><Text style={[styles.seatText, unavailable && styles.seatTextTaken, selected && styles.seatTextSelected]}>{seat.seat_number}</Text></Pressable>;
+                })}
+              </View>;
+            })}
+          </View> : <Text style={styles.seatMapMessage}>A seat map is not available for this departure yet.</Text>}
         </View>
         {!!selectedSeats.length && (
           <Text style={styles.seatHoldText}>
