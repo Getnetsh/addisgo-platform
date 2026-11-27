@@ -412,16 +412,16 @@ export function ReceiptCard({
             color="white"
             size={24}
           />
-          <Text style={styles.receiptRailLabel}>{cancelled ? "CANCELLED" : "TRIP"}</Text>
+          <Text style={styles.receiptRailLabel}>{cancelled ? "CANCELLED" : ticket.isDemo ? "DEMO" : ticket.paymentVerified ? "TRIP" : "RECORD"}</Text>
           <Text style={styles.receiptRailDate}>{ticket.paidAt}</Text>
         </View>
         <View style={styles.receiptInfo}>
           <View style={styles.receiptTopline}>
-            <Text style={styles.receiptLabel}>SHOLGO RECEIPT</Text>
+            <Text style={styles.receiptLabel}>{ticket.isDemo ? "DEMO PREVIEW" : ticket.paymentVerified ? "SHOLGO RECEIPT" : "UNVERIFIED RECORD"}</Text>
             <View style={[styles.receiptStatusPill, cancelled && styles.receiptStatusPillCancelled]}>
               <View style={[styles.receiptStatusDot, cancelled && styles.receiptStatusDotCancelled]} />
               <Text style={[styles.receiptStatusText, cancelled && styles.receiptStatusTextCancelled]}>
-                {cancelled ? "Cancelled" : "Paid"}
+              {cancelled ? "Cancelled" : ticket.isDemo ? "Preview" : ticket.paymentVerified ? "Paid" : "Unverified"}
               </Text>
             </View>
           </View>
@@ -440,10 +440,10 @@ export function ReceiptCard({
       </View>
       <View style={styles.receiptActions}>
         <Pressable onPress={onPress} style={styles.receiptTicketAction}>
-          <MaterialCommunityIcons name="qrcode-scan" color="white" size={18} />
-          <Text style={styles.receiptTicketActionText}>Ticket</Text>
+          <MaterialCommunityIcons name={ticket.paymentVerified ? "qrcode-scan" : "information-outline"} color="white" size={18} />
+          <Text style={styles.receiptTicketActionText}>{ticket.paymentVerified ? "Ticket" : "Record"}</Text>
         </Pressable>
-        {onRebook && (
+        {onRebook && !ticket.isDemo && (
           <Pressable onPress={onRebook} style={styles.receiptRebookAction}>
             <MaterialCommunityIcons name="repeat" color={green} size={18} />
             <Text style={styles.receiptRebookActionText}>Rebook</Text>
@@ -477,7 +477,9 @@ export function UpcomingTripCard({
 }) {
   const countdown = departureCountdown(ticket.departureAt);
   const boarding = ticket.boardingStatus ?? "not_checked_in";
-  const boardingCopy = boarding === "boarded"
+  const boardingCopy = ticket.isDemo || !ticket.paymentVerified
+    ? { icon: "information-outline", label: ticket.isDemo ? "DEMO ONLY" : "UNVERIFIED" }
+    : boarding === "boarded"
     ? { icon: "bus-check", label: "ON BOARD" }
     : boarding === "checked_in"
       ? { icon: "check-decagram", label: "CHECKED IN" }
@@ -524,16 +526,23 @@ export function UpcomingTripCard({
         </View>
       </View>
       <View style={styles.upcomingTripActions}>
-        <Pressable onPress={onTrackBus} style={styles.trackBusAction}>
-          <MaterialCommunityIcons name="crosshairs-gps" color="white" size={19} />
-          <Text style={styles.upcomingTripActionText}>Track bus</Text>
-        </Pressable>
+        {ticket.isDemo || !ticket.paymentVerified ? (
+          <View style={styles.trackBusAction}>
+            <MaterialCommunityIcons name="information-outline" color="white" size={19} />
+            <Text style={styles.upcomingTripActionText}>{ticket.isDemo ? "Preview only" : "Record only"}</Text>
+          </View>
+        ) : (
+          <Pressable onPress={onTrackBus} style={styles.trackBusAction}>
+            <MaterialCommunityIcons name="crosshairs-gps" color="white" size={19} />
+            <Text style={styles.upcomingTripActionText}>Track bus</Text>
+          </Pressable>
+        )}
         <Pressable onPress={onOpenTicket} style={styles.openTicketAction}>
-          <MaterialCommunityIcons name="qrcode-scan" color={green} size={19} />
-          <Text style={styles.openTicketActionText}>Ticket</Text>
+          <MaterialCommunityIcons name={ticket.isDemo || !ticket.paymentVerified ? "information-outline" : "qrcode-scan"} color={green} size={19} />
+          <Text style={styles.openTicketActionText}>{ticket.isDemo ? "Preview" : ticket.paymentVerified ? "Ticket" : "Record"}</Text>
         </Pressable>
       </View>
-      <View style={styles.upcomingTripSecondaryActions}>
+      {ticket.isDemo || !ticket.paymentVerified ? null : <View style={styles.upcomingTripSecondaryActions}>
         <Pressable onPress={onSetReminder} style={styles.reminderTripAction}>
           <MaterialCommunityIcons
             name={reminderSet ? "bell-check" : "bell-outline"}
@@ -552,7 +561,7 @@ export function UpcomingTripCard({
           <MaterialCommunityIcons name="close-circle-outline" color="#B44A3D" size={17} />
           <Text style={styles.cancelTripActionText}>Cancel trip</Text>
         </Pressable>
-      </View>
+      </View>}
       <Text style={[styles.tripChangePolicy, !changeAllowed && styles.tripChangePolicyLocked]}>
         {changeWindowDetail}
       </Text>
@@ -1147,9 +1156,11 @@ export function BookingConfirmedModal({
               size={48}
             />
           </View>
-          <Text style={styles.confirmationTitle}>Booking confirmed</Text>
+          <Text style={styles.confirmationTitle}>{ticket?.isDemo ? "Demo booking preview" : "Booking confirmed"}</Text>
           <Text style={styles.confirmationDetail}>
-            Your SholGo travel pass is ready. Keep it available when you board.
+            {ticket?.isDemo
+              ? "No payment was taken. This preview is not a ticket and cannot be used for boarding."
+              : "Your SholGo travel pass is ready. Keep it available when you board."}
           </Text>
           <View style={styles.confirmationSummary}>
             <View>
@@ -1169,10 +1180,12 @@ export function BookingConfirmedModal({
             />
             <Text style={styles.referenceText}>{ticket?.reference}</Text>
           </View>
-          <Pressable onPress={onViewPass} style={styles.continueButton}>
-            <MaterialCommunityIcons name="qrcode" color="white" size={19} />
-            <Text style={styles.continueButtonText}>Open travel pass</Text>
-          </Pressable>
+          {ticket?.isDemo ? null : (
+            <Pressable onPress={onViewPass} style={styles.continueButton}>
+              <MaterialCommunityIcons name="qrcode" color="white" size={19} />
+              <Text style={styles.continueButtonText}>Open travel pass</Text>
+            </Pressable>
+          )}
           <Pressable onPress={onClose} style={styles.cancelButton}>
             <Text style={styles.cancelText}>View My Trips</Text>
           </Pressable>
@@ -1286,7 +1299,11 @@ export function TicketModal({
   onClose: () => void;
 }) {
   const boarding = ticket?.boardingStatus ?? "not_checked_in";
-  const passState = ticket?.status === "cancelled"
+  const passState = ticket?.isDemo
+    ? { label: "DEMO ONLY", detail: "No payment was taken. This preview is not valid for boarding.", icon: "information-outline", tone: "invalid" }
+    : !ticket?.paymentVerified
+    ? { label: "PAYMENT UNVERIFIED", detail: "Payment could not be verified. This record is not valid for boarding.", icon: "information-outline", tone: "invalid" }
+    : ticket?.status === "cancelled"
     ? { label: "CANCELLED", detail: "This ticket is no longer valid for boarding.", icon: "close-circle-outline", tone: "invalid" }
     : boarding === "boarded"
       ? { label: "USED · BOARDED", detail: "This journey has been marked as boarded.", icon: "check-decagram", tone: "used" }
@@ -1309,7 +1326,7 @@ export function TicketModal({
       <View style={styles.modalBackdrop}>
         <ScrollView contentContainerStyle={styles.ticketModalScroll}>
           <View style={styles.ticketModal}>
-            <Text style={styles.receiptLabel}>SHOLGO · YOUR TRAVEL PASS</Text>
+            <Text style={styles.receiptLabel}>{ticket?.isDemo ? "SHOLGO · DEMO PREVIEW" : ticket?.paymentVerified ? "SHOLGO · YOUR TRAVEL PASS" : "SHOLGO · UNVERIFIED RECORD"}</Text>
             <Text style={styles.ticketTitle}>{ticket?.route}</Text>
             <View style={[styles.ticketStateBadge, passState.tone === "used" && styles.ticketStateUsed, passState.tone === "invalid" && styles.ticketStateInvalid]}>
               <MaterialCommunityIcons color={passState.tone === "invalid" ? "#A63B32" : passState.tone === "used" ? "#335F4A" : green} name={passState.icon as never} size={15} />
@@ -1334,7 +1351,7 @@ export function TicketModal({
                 <Text style={styles.ticketValue}>{ticket?.fare}</Text>
               </View>
             </View>
-            <JourneyTracker boardingStatus={boarding} route={ticket?.route} ticketStatus={ticket?.status} />
+            {ticket?.isDemo || !ticket?.paymentVerified ? null : <JourneyTracker boardingStatus={boarding} route={ticket?.route} ticketStatus={ticket?.status} />}
             {canScan ? <View style={styles.largeQr}>
               <QRCode value={qrValue} size={164} color={ink} backgroundColor="white" />
             </View> : <View style={styles.ticketInactivePass}>
@@ -1349,7 +1366,11 @@ export function TicketModal({
             <View style={styles.offlinePassNotice}>
               <MaterialCommunityIcons name="wifi-off" color={green} size={17} />
               <Text style={styles.offlinePassNoticeText}>
-                This QR pass stays available on this phone without internet.
+                {ticket?.isDemo
+                  ? "Demo previews are stored on this phone only; no boarding pass was issued."
+                  : ticket?.paymentVerified
+                    ? "This QR pass stays available on this phone without internet."
+                    : "No verified payment record is available; no boarding pass was issued."}
               </Text>
             </View>
             <Pressable onPress={onClose} style={styles.continueButton}>

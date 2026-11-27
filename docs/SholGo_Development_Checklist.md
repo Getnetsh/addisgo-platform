@@ -64,7 +64,7 @@ Use ISO date format (`YYYY-MM-DD`) and the project-approved timezone or UTC cons
 - **Evidence required:** Reviewed state transition design; migration review; unit, API, and database tests for success/failure/retry/concurrent cases; reconciliation report showing no confirmed-unpaid booking.
 - **Required acceptance:** Independent backend reviewer and finance owner.
 - **Status:** In progress
-- **Repository evidence (2026-11-27):** apps/api/app/main.py (/api/v1/bookings) and supabase/migrations/20261105000000_seat_holds.sql. Rider bookings are persisted through the API and fare is read server-side, but the booking endpoint currently writes confirmed status without a verified payment intent. Durable payment states, atomic finalization, and reconciliation remain.
+- **Repository evidence (2026-11-27):** apps/api/app/main.py, apps/mobile/src/mobile/api.ts, apps/mobile/app/index.tsx, apps/web/src/app/bookings/page.tsx, apps/web/src/app/ticket/page.tsx, supabase/migrations/20261105000000_seat_holds.sql, and supabase/migrations/20261127000001_disable_direct_booking_inserts.sql. Booking creation returns 503 in every environment, and the new migration removes authenticated rider table inserts. Web/mobile treat existing booking history and cached tickets as payment-unverified and do not show boarding QR codes; local mobile previews are clearly marked and invalid for boarding. Provider integration, payment/booking state model, atomic finalization, authoritative legacy-record reconciliation (including operator/manifest flows and database records), and settlement evidence remain.
 - **Linked issue / PR / release:** TBD
 - **Accepted by (name / role):** —  **Acceptance date (YYYY-MM-DD):** —
 - **Closed by (name / role):** —  **Closed date (YYYY-MM-DD):** —
@@ -89,7 +89,7 @@ Use ISO date format (`YYYY-MM-DD`) and the project-approved timezone or UTC cons
 - **Evidence required:** Signed table/action matrix; migration and grant review; automated negative tests for anonymous, rider A/B, unrelated operator, revoked staff, and service role; direct Supabase query tests confirming GPS and PII are not exposed.
 - **Required acceptance:** Independent security reviewer and privacy owner.
 - **Status:** In progress
-- **Repository evidence (2026-11-27):** supabase/migrations/20261030000000_initial_schema.sql, rider/location migrations, and supabase/migrations/20261127000000_operator_audit_log.sql. RLS is enabled for core and feature tables, and operator audit records are append-only. A complete table/action review, service-role/RPC review, and required negative-test evidence are not recorded.
+- **Repository evidence (2026-11-27):** supabase/migrations/20261030000000_initial_schema.sql, rider/location migrations, supabase/migrations/20261127000000_operator_audit_log.sql, and supabase/migrations/20261127000001_disable_direct_booking_inserts.sql. RLS is enabled for core and feature tables, selected operator audit records are append-only, and rider direct booking inserts are disabled by a new migration that still requires application and verification. A complete table/action review, service-role/RPC review, and required negative-test evidence remain.
 - **Linked issue / PR / release:** TBD
 - **Accepted by (name / role):** —  **Acceptance date (YYYY-MM-DD):** —
 - **Closed by (name / role):** —  **Closed date (YYYY-MM-DD):** —
@@ -115,7 +115,7 @@ Use ISO date format (`YYYY-MM-DD`) and the project-approved timezone or UTC cons
 - **Evidence required:** Provider configuration review; physical-device iOS/Android test record; abuse/rate-limit tests; secure-storage review; production-build configuration check.
 - **Required acceptance:** Independent security reviewer and product owner.
 - **Status:** In progress
-- **Repository evidence (2026-11-27):** apps/api/app/security.py, apps/mobile/src/mobile/api.ts, and apps/mobile/.env.example. The API verifies Supabase rider tokens and clients use Supabase auth. Demo OTP configuration is still present; production provider, abuse/recovery controls, secure-device storage review, and release evidence remain.
+- **Repository evidence (2026-11-27):** apps/api/app/security.py, apps/mobile/app/index.tsx, and apps/mobile/.env.example. The API verifies Supabase rider tokens; the demo OTP flag is now honored only in Expo development builds. Production identity provider, abuse/recovery controls, secure-device storage review, and release evidence remain.
 - **Linked issue / PR / release:** TBD
 - **Accepted by (name / role):** —  **Acceptance date (YYYY-MM-DD):** —
 - **Closed by (name / role):** —  **Closed date (YYYY-MM-DD):** —
@@ -128,7 +128,7 @@ Use ISO date format (`YYYY-MM-DD`) and the project-approved timezone or UTC cons
 - **Evidence required:** Route and mutation inventory; code review; web/mobile end-to-end parity results; production build and bundle inspection for secret/demo paths.
 - **Required acceptance:** Independent engineering reviewer and product owner.
 - **Status:** In progress
-- **Repository evidence (2026-11-27):** apps/api/app/main.py, apps/web/src/components/booking-experience.tsx, and apps/mobile/src/mobile/api.ts. A trusted booking API is used by rider clients; the unused nested duplicate route tree has been removed. The web app still contains demo routes/state, and the full route/mutation inventory and production parity evidence remain.
+- **Repository evidence (2026-11-27):** apps/api/app/main.py, apps/web/src/components/booking-experience.tsx, apps/web/src/app/bookings/page.tsx, apps/web/src/app/ticket/page.tsx, apps/mobile/app/index.tsx, and supabase/migrations/20261127000001_disable_direct_booking_inserts.sql. Ticket creation now fails closed at the API; the direct web server action was removed, the rider insert policy is removed by a new migration, and release builds cannot create local tickets. Existing web/mobile history is shown as unverified and does not display boarding QR codes. The unused nested duplicate route tree was also removed. The web app still contains schedule preview data; booking mutations used elsewhere in operator flows require inventory, and full route/mutation and release evidence remain.
 - **Linked issue / PR / release:** TBD
 - **Accepted by (name / role):** —  **Acceptance date (YYYY-MM-DD):** —
 - **Closed by (name / role):** —  **Closed date (YYYY-MM-DD):** —

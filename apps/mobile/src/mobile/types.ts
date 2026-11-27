@@ -20,6 +20,8 @@ export type Trip = {
 
 export type Ticket = Trip & {
   bookingId?: string;
+  isDemo?: boolean;
+  paymentVerified?: boolean;
   reference: string;
   seat: string;
   paidAt: string;

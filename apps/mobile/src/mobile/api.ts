@@ -312,33 +312,6 @@ export async function refreshPhoneSession(refreshToken: string): Promise<PhoneSe
   return { userId: body.user.id, accessToken: body.access_token, refreshToken: body.refresh_token };
 }
 
-export async function createBooking(input: {
-  accessToken: string;
-  tripId: string;
-  seatNumber: string;
-  phone: string;
-  holdToken?: string;
-}): Promise<{ reference: string; total_amount: number }> {
-  const response = await fetch(`${requireApiUrl()}/bookings`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${input.accessToken}`,
-    },
-    body: JSON.stringify({
-      trip_id: input.tripId,
-      seat_number: input.seatNumber,
-      passenger_name: "SholGo Rider",
-      passenger_phone: input.phone,
-      hold_token: input.holdToken,
-    }),
-  });
-  if (!response.ok) {
-    throw new Error(await errorMessage(response, "Booking is unavailable."));
-  }
-  return response.json();
-}
-
 export async function loadBookings(accessToken: string): Promise<Ticket[]> {
   const response = await fetch(`${requireApiUrl()}/bookings/me`, {
     headers: authorizedHeaders(accessToken),
@@ -370,6 +343,7 @@ export async function loadBookings(accessToken: string): Promise<Ticket[]> {
       seat: booking.seat_number,
       paidAt: new Date(booking.created_at).toLocaleDateString(),
       status: booking.status === "cancelled" ? "cancelled" : "active",
+      paymentVerified: false,
       boardingStatus: booking.boarding_status ?? "not_checked_in",
       checkedInAt: booking.checked_in_at ?? undefined,
       boardedAt: booking.boarded_at ?? undefined,

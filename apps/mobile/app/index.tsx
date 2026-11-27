@@ -19,7 +19,6 @@ import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
 import {
-  createBooking,
   createSeatHold,
   createSupportRequest,
   cancelBooking,
@@ -179,7 +178,7 @@ const defaultSavedPlaces: SavedPlace[] = [
   { icon: "briefcase-outline", label: "Work", location: "Bole" },
   { icon: "heart-outline", label: "Favourite", location: "Mexico Square" },
 ];
-const demoOtp = process.env.EXPO_PUBLIC_DEMO_OTP === "true";
+const demoOtp = __DEV__ && process.env.EXPO_PUBLIC_DEMO_OTP === "true";
 const ticketChangeCutoffMinutes = 120;
 
 export default function Home() {
@@ -466,8 +465,12 @@ export default function Home() {
           recentSearchesKey,
           tripRemindersKey,
         ]);
-      if (storedTickets[1])
-        setTickets(JSON.parse(storedTickets[1]) as Ticket[]);
+      if (storedTickets[1]) {
+        const cachedTickets = JSON.parse(storedTickets[1]) as Ticket[];
+        const unverifiedTickets = cachedTickets.map((ticket) => ({ ...ticket, paymentVerified: false }));
+        setTickets(unverifiedTickets);
+        await AsyncStorage.setItem(ticketsKey, JSON.stringify(unverifiedTickets));
+      }
       if (storedTripReminders[1]) {
         const savedReminders = JSON.parse(storedTripReminders[1]) as string[];
         if (Array.isArray(savedReminders)) setTripReminders(savedReminders);
@@ -1190,7 +1193,7 @@ export default function Home() {
     const holdsToRelease = Object.values(seatHolds);
     setSeatHolds({});
     if (holdsToRelease.length && accessToken && isApiConfigured()) {
-      await Promise.all(
+      await Promise.allSettled(
         holdsToRelease.map((hold) =>
           releaseSeatHold({ accessToken, holdToken: hold.token }),
         ),
@@ -1301,6 +1304,14 @@ export default function Home() {
     }
   }
   function pay() {
+    if (!__DEV__) {
+      Alert.alert(
+        "Online booking unavailable",
+        "Secure payment confirmation is not connected yet. No ticket can be issued.",
+      );
+      void clearSeatHold();
+      return;
+    }
     if (selectedTrip && hasDeparturePassed(selectedTrip)) {
       Alert.alert(
         "Departure time passed",
@@ -1334,59 +1345,36 @@ export default function Home() {
   }
   async function confirmPayment() {
     if (!selectedTrip || !selectedSeats.length) return;
-    let reference = `AG-${Date.now().toString().slice(-6)}`;
-    const isRemoteTrip = remoteTrips.some(
-      (trip) => trip.id === selectedTrip.id,
-    );
-    if (accessToken && isRemoteTrip && isApiConfigured()) {
-      try {
-        const bookings = await Promise.all(
-          selectedSeats.map((seat) =>
-            createBooking({
-              accessToken,
-              tripId: selectedTrip.id,
-              seatNumber: seat,
-              phone,
-              holdToken: seatHolds[seat]?.token,
-            }),
-          ),
-        );
-        reference = bookings[0].reference;
-      } catch (error) {
-        void syncAccountData(accessToken);
-        Alert.alert(
-          "Booking not confirmed",
-          error instanceof Error
-            ? error.message
-            : "Please choose your seat again and retry.",
-        );
-        setPaymentVisible(false);
-        setSeatHolds({});
-        setSelectedSeats([]);
-        return;
-      }
+    if (!__DEV__) {
+      await clearSeatHold().catch(() => undefined);
+      Alert.alert(
+        "Online booking unavailable",
+        "Secure payment confirmation is not connected yet. No ticket has been issued.",
+      );
+      setPaymentVisible(false);
+      return;
     }
+    await clearSeatHold().catch(() => undefined);
     const ticket: Ticket = {
       ...selectedTrip,
       departureAt: departureTimestampForTicket(selectedTrip),
       seat: selectedSeats.join(", "),
-      reference,
-      paidAt: new Date().toLocaleDateString(),
+      reference: `DEMO-${Date.now().toString().slice(-6)}`,
+      paidAt: "Demo preview",
+      isDemo: true,
+      paymentVerified: false,
     };
     await saveTickets([ticket, ...tickets]);
     addNotification({
-      title: "Booking confirmed",
-      message: `${ticket.route} · Seat ${ticket.seat}. Your travel pass is ready.`,
-      tone: "success",
+      title: "Demo booking preview",
+      message: "No payment was taken. This preview is not valid for boarding.",
+      tone: "info",
     });
     setSeatHolds({});
     setPaymentVisible(false);
     setSelectedSeats([]);
     setSelectedTrip(null);
     setConfirmedTicket(ticket);
-    if (accessToken && isRemoteTrip && isApiConfigured()) {
-      void syncAccountData(accessToken);
-    }
   }
 
   function renderHome() {

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { createBooking } from "@/app/actions";
 import { createClient } from "@/lib/supabase/client";
 import type { ServiceType, Trip } from "@addisgo/types";
 
@@ -407,6 +406,10 @@ export default function BookingExperience() {
   }
   async function confirmBooking() {
     if (!selectedTrip) return;
+    if (process.env.NODE_ENV !== "development") {
+      setNotice("Online booking is unavailable until secure payment confirmation is connected. No ticket has been issued.");
+      return;
+    }
     if (selectedSeats.length !== passengers) {
       setNotice(`Select ${passengers - selectedSeats.length} more seat${passengers - selectedSeats.length === 1 ? "" : "s"} to continue.`);
       return;

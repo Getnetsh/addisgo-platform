@@ -20,7 +20,7 @@ status: "Current-state and target-state design; production launch blocked by P0 
 
 **Current-state versus target-state rule.** Every “current” statement describes code/configuration inspected in the repository and is not a claim of production validation. **Target** describes the engineering requirement for a controlled commercial pilot. Do not remove this distinction when copying sections into implementation tickets.
 
-**Launch safety rule.** The present booking API can create a `confirmed` booking without verified payment-provider evidence. Do not enable public paid booking on that flow. Close the P0 booking/payment, staff identity, database access, privacy, and operations gates before accepting real payments or representing a ticket as paid.
+**Launch safety rule.** Booking creation currently returns `503` in every environment; a migration removes the direct rider insert policy, and web/mobile release builds do not create local tickets. Existing web history and cached/API mobile records are treated as payment-unverified until provider evidence exists; clients do not render boarding QR codes for those records. Development-only mobile previews are labeled as demos and cannot produce a valid boarding QR. This is a display safeguard, not a database or operator-manifest reconciliation. Do not enable public paid booking until provider-backed settlement, atomic booking finalization, migration application, authoritative reconciliation of legacy records across the database and operator flows, and the remaining P0 sign-offs are complete.
 
 \newpage
 
@@ -71,7 +71,7 @@ The product does not currently contain a separate driver app, provider settlemen
 - Fare, trip availability, seat uniqueness, booking owner, payment state, cancellation eligibility, and boarding eligibility are resolved on the trusted side.
 - No booking is called paid or confirmed until an authenticated, amount-matched provider event or provider query is persisted and finalized idempotently.
 - One active paid booking can occupy a given `(trip_id, normalized_seat_number)` pair. Database constraints remain the final guard.
-- Ticket lifecycle, payment lifecycle, and boarding lifecycle are separate state machines.
+- Ticket lifecycle, payment lifecycle, and boarding lifecycle are separate state machines. Current client booking history has no provider settlement proof and is displayed as unverified; clients must not infer `paid` from `confirmed` or render a boarding credential from a booking reference.
 - Trip-location access is scoped to an active eligible booking, and freshness is visible. A public trip-catalog policy must not expose private tracking fields.
 - Every consequential staff operation is individually authorized, attributable, and durably audited.
 - Migrations are append-only after release. A schema rollback is a forward repair unless the exact reverse is tested and safe.
@@ -104,8 +104,8 @@ Numeric targets below are initial engineering objectives for staging and pilot; 
 | `apps/api/app/config.py` | API settings and CORS allowlist. | Cached settings; currently uses API `.env` and `.env.local`. |
 | `apps/api/app/supabase_client.py` | Server-side Supabase client creation. | Adds local `site-packages` path; server-only service role key. |
 | `apps/api/requirements.txt` | Python requirements. | Ranged FastAPI, Uvicorn, Supabase and pydantic-settings; no lock file is present. |
-| `apps/web/src/app/` | Next.js routes for rider and operator experiences. | `operator/page.tsx` contains a large operator UI; legacy nested `ticket/src/app/*` content is present and must be reviewed for removal or explicit archival. |
-| `apps/web/src/app/actions.ts` | Server action for booking-related direct DB operation. | Target rule: no parallel booking write path; all booking/payment transitions through API domain service. |
+| `apps/web/src/app/` | Next.js routes for rider and operator experiences. | `operator/page.tsx` contains a large operator UI; the unused nested duplicate `ticket/src/app/*` route tree was removed. |
+
 | `apps/web/src/components/booking-experience.tsx` | Rider booking experience. | Review for demo/local-only behavior and actual authenticated API usage. |
 | `apps/web/src/components/ticket-qr.tsx` | Web QR rendering. | A QR payload containing a reference/URL is not a signed credential. |
 | `apps/web/src/lib/supabase/{client,server}.ts` | Browser/server Supabase clients. | Check whether direct client usage is restricted to Auth and explicitly authorized reads. |
@@ -315,7 +315,7 @@ Before production payments and multi-operator onboarding, add reviewed migration
 | `POST /api/v1/support-requests` | Rider token | Create support request. | Booking ID is accepted without verifying that the referenced booking belongs to the rider; fix this before production. |
 | `GET /api/v1/operator/support-requests` | Shared operator key | List all cases and selected booking data. | No paging, assignment, or field minimization. |
 | `PATCH /api/v1/operator/support-requests/{id}` | Shared operator key | Update status and note. | No explicit 404 before update but returns 404 if empty; actor and allowed transition missing. |
-| `POST /api/v1/bookings` | Rider token | Create one booking. | Marks status `confirmed` without payment evidence. Hold token optional; insert path depends on DB uniqueness. |
+| `POST /api/v1/bookings` | Rider token | Booking endpoint reserved for the future payment-finalization flow. | Returns 503 in every environment until verified provider settlement is implemented; no booking row is written. |
 | `POST /api/v1/seat-holds` | Rider token | Create five-minute hold through `hold_seat` RPC. | RPC checks active booking and uses advisory transaction lock; verify grants and expiry load. |
 | `DELETE /api/v1/seat-holds/{token}` | Rider token | Release rider-owned hold. | Owner filter present; idempotent delete. |
 | `GET /api/v1/bookings/me` | Rider token | List own bookings with trip status. | Paginate; response join includes tracking columns. |
@@ -455,7 +455,7 @@ The paths above are target design guidance and are not claims that endpoints alr
 ## Ticket retrieval and offline use
 
 1. Rider opens My Trips and API returns only own bookings plus safe trip/ticket fields.
-2. Ticket screen renders human-readable reference, trip/seat/departure details and QR payload.
+2. Current behavior: web/mobile history can render booking reference and trip details, but payment verification is absent and no boarding QR is shown. Target behavior: after verified settlement and finalization, render a signed/opaque trip-bound ticket credential.
 3. Cache the minimum ticket view on device for offline access, encrypted using platform secure storage or an approved local DB; set expiry and logout/delete behavior.
 4. QR payload in current baseline is a URL/reference that operator types or pastes. Target should use a signed, short-claim token or random opaque lookup value, include booking and trip binding, and avoid PII.
 5. Offline ticket display is not the same as offline validation. If the boarding device is offline, use a signed manifest snapshot with expiry, local replay prevention and later reconciliation, or require a documented manual fallback. The business must select one model.
@@ -621,7 +621,8 @@ Target fields: `id`, scope (operator/trip/route/service type), severity, title, 
 - Next.js App Router application serves rider pages and `/operator` in current `apps/web` workspace.
 - Supabase SSR/browser helpers are in `apps/web/src/lib/supabase/`.
 - API origin uses `NEXT_PUBLIC_API_URL`; do not put service-role or operator shared secret in a `NEXT_PUBLIC_*` value.
-- Server actions must not write bookings directly through Supabase in parallel with API. Move booking and payment mutation into API; use server actions only as a client wrapper that forwards verified session or uses a documented server service boundary.
+- Booking creation through the web UI is blocked outside local development until provider-backed settlement exists. The direct booking server action and authenticated rider insert policy were removed; all future booking/payment mutations must use one trusted API transaction. Existing history is labeled payment-unverified and web/mobile ticket views omit QR codes; this client guard does not reconcile stored booking rows or operator manifests.
+- Mobile demo OTP is honored only in Expo development mode. Local demo passes are marked `DEMO`, do not contain a boarding QR, and state that no payment was taken; release builds refuse offline/local ticket issuance. Cached legacy tickets and API booking records are set to payment-unverified in the client and cannot show a boarding QR; server-side reconciliation remains required.
 - Operator pages should be split into route-level modules: dashboard, departures, manifest, ticket validation, alerts/tracking, support/refunds, audit, users/roles.
 - Add a shared query/request layer with token refresh, abort/timeout, stable error mapping, request ID capture, and no automatic replay of non-idempotent writes without idempotency key.
 - Accessibility: keyboard navigation, visible focus, semantic heading/landmarks, screen-reader labels, contrast, reduced motion, responsive table/manifest alternatives.
@@ -1089,7 +1090,7 @@ Keep the authoritative environment example files aligned with this table. These 
 | `PUBLIC_SUPABASE_URL` | API | Public proxy address | HTTPS; same approved project proxy. |
 | `SUPABASE_SERVICE_ROLE_KEY` | API | Secret / privileged | Required only server-side; fail if exposed in `NEXT_PUBLIC_` / `EXPO_PUBLIC_`. |
 | `ALLOWED_ORIGINS` | API | Public config | Exact comma-separated origins; no wildcard with credentials. |
-| `APP_ENV` | API | Public config | `development` by default; `production` enables strict startup validation. |
+| `APP_ENV` | API | Public config | Defaults to `production`; set `development` explicitly in local `.env`; production enables strict startup validation. |
 | `OPERATOR_ACCESS_KEY` | API current only | Secret | Local development only; production startup rejects any configured shared key. Individual staff auth is still required before operator routes can be enabled in production. |
 | `NEXT_PUBLIC_API_URL` | Web | Public config | HTTPS production API root; no trailing path mismatch. |
 | `NEXT_PUBLIC_SUPABASE_URL` | Web | Public config | Expected Supabase project. |

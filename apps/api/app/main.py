@@ -11,8 +11,6 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
 from .schemas import (
-    BookingCreate,
-    BookingResponse,
     RefundRequestCreate,
     RiderProfileUpdate,
     RiderAvatarUpload,
@@ -690,50 +688,13 @@ def update_operator_support_request(
     return updated[0]
 
 
-@app.post("/api/v1/bookings", response_model=BookingResponse, status_code=status.HTTP_201_CREATED)
-def create_booking(payload: BookingCreate, user_id: Annotated[str, Depends(current_user_id)]) -> BookingResponse:
-    """Create a Supabase-backed rider booking."""
-    supabase = get_supabase()
-    trip = maybe_data(supabase.table("trips").select("id,fare_etb,is_bookable").eq("id", payload.trip_id).maybe_single().execute())
-    if trip is None or not trip["is_bookable"]:
-        raise HTTPException(status_code=404, detail="This database trip is unavailable.")
-    if payload.hold_token:
-        hold = (
-            supabase.table("seat_holds")
-            .select("hold_token,expires_at")
-            .eq("hold_token", payload.hold_token)
-            .eq("trip_id", payload.trip_id)
-            .eq("seat_number", payload.seat_number.upper())
-            .eq("passenger_id", user_id)
-            .maybe_single()
-            .execute()
-            .data
-        )
-        if hold is None or datetime.fromisoformat(hold["expires_at"]).astimezone(timezone.utc) <= datetime.now(timezone.utc):
-            raise HTTPException(status_code=409, detail="Your seat hold has expired. Please choose the seat again.")
-    try:
-        created = supabase.table("bookings").insert({
-            "passenger_id": user_id,
-            "trip_id": payload.trip_id,
-            "seat_number": payload.seat_number.upper(),
-            "passenger_name": payload.passenger_name,
-            "passenger_phone": payload.passenger_phone,
-            "total_amount": trip["fare_etb"],
-            "status": "confirmed",
-        }).execute().data[0]
-    except Exception as exc:
-        raise HTTPException(status_code=409, detail="That seat is no longer available.") from exc
-    if payload.hold_token:
-        supabase.table("seat_holds").delete().eq("hold_token", payload.hold_token).execute()
-    create_booking_notifications(
-        supabase=supabase,
-        rider_id=user_id,
-        booking_id=created["id"],
-        trip_id=payload.trip_id,
-        booking_reference=created["booking_reference"],
-        seat_number=created["seat_number"],
+@app.post("/api/v1/bookings", status_code=status.HTTP_503_SERVICE_UNAVAILABLE)
+def create_booking(user_id: Annotated[str, Depends(current_user_id)]) -> None:
+    """Refuse ticket issuance until booking finalization has verified payment."""
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Online booking is unavailable until a payment provider verifies settlement.",
     )
-    return BookingResponse(id=created["id"], reference=created["booking_reference"], status=created["status"], total_amount=created["total_amount"])
 
 
 @app.post("/api/v1/seat-holds", response_model=SeatHoldResponse, status_code=status.HTTP_201_CREATED)

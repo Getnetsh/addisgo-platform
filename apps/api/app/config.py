@@ -6,7 +6,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    app_env: str = "development"
+    # Safe default: deploys must explicitly select development to enable demo booking writes.
+    app_env: str = "production"
     supabase_url: str = ""
     public_supabase_url: str = ""
     supabase_service_role_key: str = ""
@@ -29,7 +30,10 @@ class Settings(BaseSettings):
 
     def validate_runtime_configuration(self) -> None:
         """Reject unsafe placeholders and local-only settings in production."""
-        if self.app_env.strip().lower() != "production":
+        environment = self.app_env.strip().lower()
+        if environment not in {"development", "test", "staging", "production"}:
+            raise ValueError("APP_ENV must be development, test, staging, or production")
+        if environment != "production":
             return
 
         problems: list[str] = []

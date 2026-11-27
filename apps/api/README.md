@@ -13,11 +13,11 @@ Copy-Item .env.example .env
 uvicorn app.main:app --reload --port 8000
 ```
 
-Open `http://localhost:8000/docs` to test the API. Add a real Supabase project URL and service-role key to `.env` before calling booking endpoints.
+Open `http://localhost:8000/docs` to inspect the API. Add a local Supabase project URL and service-role key to `.env` for authenticated development reads. Booking creation currently returns `503` in every environment until a payment provider and verified settlement flow are implemented.
 
 ## Runtime environment and probes
 
-Set `APP_ENV=development` for local work. When `APP_ENV=production`, the API refuses to start unless the Supabase URL uses HTTPS, the service-role key is configured, the shared `OPERATOR_ACCESS_KEY` is unset, and every allowed CORS origin is an approved HTTPS origin without a wildcard or path. Operator endpoints remain unavailable until individual staff identity and role-based access replace the shared key.
+Set `APP_ENV=development` explicitly for local work. The default environment is `production`, so a deployment that omits `APP_ENV` fails closed. In production, the API refuses to start unless the Supabase URL uses HTTPS, the service-role key is configured, the shared `OPERATOR_ACCESS_KEY` is unset, and every allowed CORS origin is an approved HTTPS origin without a wildcard or path. Operator endpoints remain unavailable until individual staff identity and role-based access replace the shared key. Booking creation is disabled in every environment until a payment provider can verify settlement. Mobile local ticket previews are development-only and clearly marked as invalid for boarding.
 
 - `GET /api/v1/health` is a liveness probe and confirms only that the API process responds.
 - `GET /api/v1/ready` checks access to the required Supabase `trips` table and returns `503` when the database is unavailable.
