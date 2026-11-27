@@ -312,7 +312,7 @@ Before production payments and multi-operator onboarding, add reviewed migration
 | `GET /api/v1/notifications` | Rider token | Rider inbox. | Duplicated route functionality. |
 | `POST /api/v1/notifications/{id}/read` | Rider token | Mark owned rider notice read. | Duplicated route functionality. |
 | `GET /api/v1/support-requests/me` | Rider token | Rider's support requests. | Owner filter in query. |
-| `POST /api/v1/support-requests` | Rider token | Create support request. | Booking ID is accepted without verifying that the referenced booking belongs to the rider; fix this before production. |
+| `POST /api/v1/support-requests` | Rider token | Create support request. | Supplied booking ID is UUID-validated and owner-checked; response contains only rider-safe fields. Support workflow still lacks assignment, staff roles, and status history. |
 | `GET /api/v1/operator/support-requests` | Shared operator key | List all cases and selected booking data. | No paging, assignment, or field minimization. |
 | `PATCH /api/v1/operator/support-requests/{id}` | Shared operator key | Update status and note. | No explicit 404 before update but returns 404 if empty; actor and allowed transition missing. |
 | `POST /api/v1/bookings` | Rider token | Booking endpoint reserved for the future payment-finalization flow. | Returns 503 in every environment until verified provider settlement is implemented; no booking row is written. |
@@ -478,7 +478,7 @@ The paths above are target design guidance and are not claims that endpoints alr
 3. Cancellation creates durable state and, if payment exists, refund request/intent as a distinct provider operation; never conflate “request submitted,” “approved,” and “settled.”
 4. Provider refund event or provider query confirms settlement; API stores provider reference and amount; finance report reconciles to settlement batch.
 5. Rider receives a durable in-app update plus configured channel; failed notification does not reverse valid cancellation.
-6. Support case must reference an owned booking if booking ID is provided. Current create route does not verify the booking belongs to the rider; this is a P0 authorization defect to fix.
+6. If a support case includes a booking ID, the create route UUID-validates it and confirms it belongs to the authenticated rider; a missing or other-rider booking returns the same 404 response. The route returns only rider-safe fields. Automated rider A/B denial and mobile/web workflow evidence remain required.
 7. Case has owner, priority, SLA, status, timeline, private operator notes, rider-visible response, and closure reason. Only authorized agents see details.
 
 ## Operator departure administration

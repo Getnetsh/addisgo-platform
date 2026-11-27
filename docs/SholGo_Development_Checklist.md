@@ -141,7 +141,7 @@ Use ISO date format (`YYYY-MM-DD`) and the project-approved timezone or UTC cons
 - **Evidence required:** Rider A/B authorization tests; web/mobile end-to-end cases; support/refund policy approval; operator runbook and staffed escalation contact; provider refund reconciliation test where payments are enabled.
 - **Required acceptance:** Support lead, finance owner, and independent security reviewer.
 - **Status:** In progress
-- **Repository evidence (2026-11-27):** apps/api/app/main.py and support/refund migrations dated 2026-11-20 and 2026-11-21. Persistent rider support and refund-review requests and operator review routes exist, including booking ownership checks for rider refund requests. Provider refund settlement, role-scoped staff access, policy sign-off, and end-to-end evidence remain.
+- **Repository evidence (2026-11-27):** apps/api/app/main.py, apps/api/app/schemas.py, and support/refund migrations dated 2026-11-20 and 2026-11-21. Rider refund requests and support-case creation check that supplied booking IDs belong to the authenticated rider; support IDs are UUID-validated and create responses omit internal rider and operator-note fields. Provider refund settlement, role-scoped staff access, ownership denial tests, policy sign-off, and end-to-end evidence remain.
 - **Linked issue / PR / release:** TBD
 - **Accepted by (name / role):** —  **Acceptance date (YYYY-MM-DD):** —
 - **Closed by (name / role):** —  **Closed date (YYYY-MM-DD):** —

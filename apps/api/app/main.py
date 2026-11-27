@@ -660,15 +660,29 @@ def create_support_request(
     payload: SupportRequestCreate,
     user_id: Annotated[str, Depends(current_user_id)],
 ) -> dict:
+    supabase = get_supabase()
+    booking_id = str(payload.booking_id) if payload.booking_id else None
+    if booking_id:
+        owned_booking = (
+            supabase.table("bookings")
+            .select("id")
+            .eq("id", booking_id)
+            .eq("passenger_id", user_id)
+            .maybe_single()
+            .execute()
+            .data
+        )
+        if owned_booking is None:
+            raise HTTPException(status_code=404, detail="The linked booking was not found in your account.")
     created = (
-        get_supabase()
-        .table("support_requests")
+        supabase.table("support_requests")
         .insert({
             "rider_id": user_id,
-            "booking_id": payload.booking_id,
+            "booking_id": booking_id,
             "category": payload.category,
             "message": payload.message.strip(),
         })
+        .select("id,category,message,status,created_at,updated_at")
         .execute()
         .data
     )

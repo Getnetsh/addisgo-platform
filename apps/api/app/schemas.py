@@ -1,6 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
@@ -32,7 +33,7 @@ class OperatorRefundReview(BaseModel):
 class SupportRequestCreate(BaseModel):
     category: Literal["booking", "bus_delay", "lost_item", "accessibility", "other"]
     message: str = Field(min_length=8, max_length=1200)
-    booking_id: str | None = None
+    booking_id: UUID | None = None
 
 
 class OperatorSupportRequestUpdate(BaseModel):
