@@ -14,7 +14,8 @@
         {
           "locationWhenInUsePermission": "SholGo uses your location only when you tap Near me to find a nearby bus stop."
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true

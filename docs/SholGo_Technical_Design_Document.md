@@ -403,7 +403,7 @@ The paths above are target design guidance and are not claims that endpoints alr
 
 1. Rider client calls Supabase Auth OTP endpoint or provider-backed sign-in.
 2. Demo configuration may accept OTP `1234`; README explicitly says this does not send an SMS/WhatsApp message and must not be used in production.
-3. Supabase returns access/refresh tokens. Current web/mobile clients retain session through Supabase client integration / application storage.
+3. Supabase returns access/refresh tokens. Mobile stores credentials in Expo SecureStore; legacy AsyncStorage sessions are migrated into SecureStore and removed from the unencrypted record. AsyncStorage keeps only phone/user ID metadata. The browser uses its Supabase client session; review secure HttpOnly cookie behavior before production deployment.
 4. API receives bearer access token, calls Supabase Auth `get_user`, and trusts only the returned user ID.
 5. Expired/invalid token yields 401; client should refresh through Supabase and retry a read once. Do not replay a non-idempotent write unless it has an idempotency key.
 
@@ -626,7 +626,7 @@ Target fields: `id`, scope (operator/trip/route/service type), severity, title, 
 - Supabase SSR/browser helpers are in `apps/web/src/lib/supabase/`.
 - API origin uses `NEXT_PUBLIC_API_URL`; do not put service-role or operator shared secret in a `NEXT_PUBLIC_*` value.
 - Booking creation through the web UI is blocked outside local development until provider-backed settlement exists. The direct booking server action and authenticated rider insert policy were removed; all future booking/payment mutations must use one trusted API transaction. Existing history is labeled payment-unverified and web/mobile ticket views omit QR codes; this client guard does not reconcile stored booking rows or operator manifests.
-- Mobile demo OTP is honored only in Expo development mode. Local demo passes are marked `DEMO`, do not contain a boarding QR, and state that no payment was taken; release builds refuse offline/local ticket issuance. Cached legacy tickets and API booking records are set to payment-unverified in the client and cannot show a boarding QR; server-side reconciliation remains required.
+- Mobile demo OTP is honored only in Expo development mode. Access and refresh tokens use Expo SecureStore; migration removes legacy tokens from AsyncStorage, which retains only rider phone/user ID. If SecureStore is unavailable, sign-in fails closed. Local demo passes are marked `DEMO`, do not contain a boarding QR, and state that no payment was taken; release builds refuse offline/local ticket issuance. Cached legacy tickets and API booking records are set to payment-unverified in the client and cannot show a boarding QR; server-side reconciliation remains required.
 - Operator pages should be split into route-level modules: dashboard, departures, manifest, ticket validation, alerts/tracking, support/refunds, audit, users/roles.
 - Add a shared query/request layer with token refresh, abort/timeout, stable error mapping, request ID capture, and no automatic replay of non-idempotent writes without idempotency key.
 - Accessibility: keyboard navigation, visible focus, semantic heading/landmarks, screen-reader labels, contrast, reduced motion, responsive table/manifest alternatives.
@@ -635,8 +635,8 @@ Target fields: `id`, scope (operator/trip/route/service type), severity, title, 
 
 - Expo Router entry is `apps/mobile/App.tsx` / `app/`; app package is `@addisgo/mobile`; app display name SholGo but Expo slug/scheme and bundle identifiers still use `addisgo`.
 - `src/mobile/api.ts` centralizes Supabase auth and API calls. `components.tsx` currently holds many features and should be decomposed gradually by product domain.
-- Local ticket availability is a product promise in README; review storage implementation and make offline ticket behavior explicit. AsyncStorage is not an appropriate store for long-lived bearer tokens or sensitive personal data without encryption and platform protection.
-- Use `expo-secure-store` / Keychain/Keystore for auth tokens if compatible with target Expo configuration; document fallback behavior and device migration.
+- Local ticket availability is a product promise in README; review storage implementation and make offline ticket behavior explicit. AsyncStorage is reserved for non-secret preferences and cached content, not bearer tokens.
+- Expo SecureStore is configured for native builds. Verify restore, refresh, sign-out deletion, reinstall/backup behavior, and legacy-session migration on physical iOS and Android devices. Expo web authentication remains disabled until browser-appropriate secure session storage is implemented.
 - Location permission copy currently describes rider “Near me” stop discovery. Operator live GPS requires a separate role-aware permission, background/foreground behavior and privacy notice.
 - Test app suspend/resume, network handoff, low storage, expired session, force quit, deep link, QR display brightness, screen zoom, and device time skew.
 - Rename scheme/package IDs only through a managed app migration plan; store upgrades must keep stable bundle identifiers unless a new app listing is intended.
@@ -662,10 +662,11 @@ Current repository has historical `addisgo` package identifiers and an unusual d
 | Control | Current evidence | Required follow-up |
 |---|---|---|
 | Rider token validation | API calls Supabase `auth.get_user` and derives user ID. | Check audience/issuer/expiry behavior, request timeout, auth provider rate limits and outage behavior. |
+| Mobile session storage | Native app stores access/refresh tokens in Expo SecureStore; legacy AsyncStorage credentials are migrated and removed. | Verify migration, refresh, deletion, reinstall/backup behavior on physical devices; browser session storage remains a separate release gate. |
 | Privileged database key | API uses service-role key only server-side per README. | Enforce secret scanning and deployment config guard; remove duplicate key from clients, examples and logs. |
 | Operator auth | Shared `OPERATOR_ACCESS_KEY` compared to `X-Operator-Key`. | Replace before production; revoke and rotate shared development key. |
 | CORS | Allowlist from `ALLOWED_ORIGINS`, defaults local origins. | Production exact origins; `allow_credentials` review; no wildcard. |
-| Database RLS | Enabled on several tables; own-row policies for profile/bookings/saved journeys/notifications/support/refunds. | Inventory every table, grants, policy role, function execute grants, nested relation behavior, storage objects, and newly added trip location columns. |
+| Database RLS | Enabled on feature tables; own-row policies for profile/bookings/saved journeys/notifications/support/refunds. New migration removes direct public/anonymous/authenticated access to `trips`; public schedule API excludes tracking fields and booking tracking is owner-filtered. | Apply and verify trip-access migration; inventory every table, remaining grants, policy roles, function execute grants, nested relation behavior and storage objects. |
 | Input validation | Pydantic fields and SQL constraints. | Validate route ownership, business state, structured passenger/seat data, URL/reference, body size, request frequency. |
 | Audit | Append-only trigger prevents UPDATE/DELETE on audit table. | Transactional capture, verified actor ID, access scope, retention/export, audit read monitoring. |
 | Logs | Python logger used for selected errors. | JSON structured logs; redact tokens, OTPs, phone, passenger names, full webhook payload, GPS. |

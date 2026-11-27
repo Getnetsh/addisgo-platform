@@ -89,6 +89,12 @@ import {
   seats,
   ticketsKey,
 } from "../src/mobile/data";
+import {
+  deleteRiderSession,
+  readRiderSession,
+  saveRiderSession,
+  type StoredRiderSession,
+} from "../src/mobile/session-storage";
 import { gold, green } from "../src/mobile/theme";
 import type {
   AppNotification,
@@ -180,6 +186,13 @@ const defaultSavedPlaces: SavedPlace[] = [
 ];
 const demoOtp = __DEV__ && process.env.EXPO_PUBLIC_DEMO_OTP === "true";
 const ticketChangeCutoffMinutes = 120;
+
+async function clearStoredRiderSession() {
+  await Promise.allSettled([
+    deleteRiderSession(),
+    AsyncStorage.removeItem(riderKey),
+  ]);
+}
 
 export default function Home() {
   const [service, setService] = useState<Service>("city");
@@ -483,37 +496,53 @@ export default function Home() {
           setNotifications(savedNotifications);
         }
       }
+      let rider: { phone?: string; userId?: string; accessToken?: string; refreshToken?: string } | null = null;
       if (storedRider[1]) {
-        const rider = JSON.parse(storedRider[1]) as {
-          phone: string;
-        userId?: string;
-        accessToken?: string;
-        refreshToken?: string;
-        };
-        setPhone(rider.phone);
-        if (rider.refreshToken) {
-          try {
-            const session = await refreshPhoneSession(rider.refreshToken);
-            setAccessToken(session.accessToken);
-            setSignedIn(true);
-            await AsyncStorage.setItem(riderKey, JSON.stringify({
-              phone: rider.phone,
-              userId: session.userId,
-              accessToken: session.accessToken,
-              refreshToken: session.refreshToken,
-            }));
-            if (isApiConfigured()) void syncAccountData(session.accessToken);
-          } catch {
-            await AsyncStorage.removeItem(riderKey);
-            setAccessToken(null);
-            setSignedIn(false);
-          }
-        } else if (rider.accessToken) {
-          // Sessions saved by older app versions are refreshed at the next sign-in.
-          setAccessToken(rider.accessToken);
-          setSignedIn(true);
-          if (isApiConfigured()) void syncAccountData(rider.accessToken);
+        rider = JSON.parse(storedRider[1]) as typeof rider;
+        if (rider?.phone) setPhone(rider.phone);
+      }
+      let session: StoredRiderSession | null = null;
+      try {
+        session = await readRiderSession();
+      } catch {
+        // Do not restore credentials from unencrypted app storage on failure.
+      }
+      if (!session && rider?.userId && (rider.accessToken || rider.refreshToken)) {
+        try {
+          session = {
+            userId: rider.userId,
+            accessToken: rider.accessToken,
+            refreshToken: rider.refreshToken,
+          };
+          await saveRiderSession(session);
+        } catch {
+          session = null;
         }
+      }
+      if (rider) {
+        await AsyncStorage.setItem(riderKey, JSON.stringify({
+          phone: rider.phone,
+          userId: session?.userId ?? rider.userId,
+        }));
+      }
+      if (session?.refreshToken) {
+        try {
+          const refreshed = await refreshPhoneSession(session.refreshToken);
+          await saveRiderSession(refreshed);
+          if (rider) await AsyncStorage.setItem(riderKey, JSON.stringify({ phone: rider.phone, userId: refreshed.userId }));
+          setAccessToken(refreshed.accessToken);
+          setSignedIn(true);
+          if (isApiConfigured()) void syncAccountData(refreshed.accessToken);
+        } catch {
+          await clearStoredRiderSession();
+          setAccessToken(null);
+          setSignedIn(false);
+        }
+      } else if (session?.accessToken) {
+        // Older sessions without refresh tokens remain protected until they expire.
+        setAccessToken(session.accessToken);
+        setSignedIn(true);
+        if (isApiConfigured()) void syncAccountData(session.accessToken);
       }
       if (storedPlaces[1]) {
         const places = JSON.parse(storedPlaces[1]) as SavedPlace[];
@@ -670,7 +699,7 @@ export default function Home() {
       if (sessionExpired) {
         setAccessToken(null);
         setSignedIn(false);
-        void AsyncStorage.removeItem(riderKey);
+        void clearStoredRiderSession();
         setSignInVisible(true);
       }
       Alert.alert(
@@ -752,7 +781,7 @@ export default function Home() {
   }
 
   async function signOut() {
-    await AsyncStorage.removeItem(riderKey);
+    await clearStoredRiderSession();
     setAccessToken(null);
     setSignedIn(false);
   }
@@ -1285,13 +1314,9 @@ export default function Home() {
         return;
       }
       const session = await verifyPhoneOtp(phone, otp);
+      await saveRiderSession(session);
+      await AsyncStorage.setItem(riderKey, JSON.stringify({ phone, userId: session.userId })).catch(() => undefined);
       setAccessToken(session.accessToken);
-      await AsyncStorage.setItem(riderKey, JSON.stringify({
-        phone,
-        userId: session.userId,
-        accessToken: session.accessToken,
-        refreshToken: session.refreshToken,
-      }));
       setSignedIn(true);
       setOtp("");
       setOtpRequested(false);

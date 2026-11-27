@@ -115,7 +115,7 @@ Use ISO date format (`YYYY-MM-DD`) and the project-approved timezone or UTC cons
 - **Evidence required:** Provider configuration review; physical-device iOS/Android test record; abuse/rate-limit tests; secure-storage review; production-build configuration check.
 - **Required acceptance:** Independent security reviewer and product owner.
 - **Status:** In progress
-- **Repository evidence (2026-11-27):** apps/api/app/security.py, apps/mobile/app/index.tsx, and apps/mobile/.env.example. The API verifies Supabase rider tokens; the demo OTP flag is now honored only in Expo development builds. Production identity provider, abuse/recovery controls, secure-device storage review, and release evidence remain.
+- **Repository evidence (2026-11-27):** apps/api/app/security.py, apps/mobile/app/index.tsx, apps/mobile/src/mobile/session-storage.ts, apps/mobile/app.json, and apps/mobile/.env.example. The API verifies Supabase rider tokens; demo OTP is honored only in Expo development builds; mobile access/refresh tokens now use Expo SecureStore, with legacy AsyncStorage tokens migrated and removed on restore. AsyncStorage retains only rider phone/user ID. Production identity provider, abuse/recovery controls, physical-device verification, secure-storage review, web-specific auth storage, and release evidence remain.
 - **Linked issue / PR / release:** TBD
 - **Accepted by (name / role):** —  **Acceptance date (YYYY-MM-DD):** —
 - **Closed by (name / role):** —  **Closed date (YYYY-MM-DD):** —
