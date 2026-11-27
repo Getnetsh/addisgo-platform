@@ -43,10 +43,14 @@ async def lifespan(_: FastAPI):
 
 
 settings = get_settings()
+interactive_docs_enabled = settings.app_env.strip().lower() != "production"
 app = FastAPI(
     title="AddisGo API",
     version="0.1.0",
     description="Trusted booking API for AddisGo web and mobile clients.",
+    docs_url="/docs" if interactive_docs_enabled else None,
+    redoc_url="/redoc" if interactive_docs_enabled else None,
+    openapi_url="/openapi.json" if interactive_docs_enabled else None,
     lifespan=lifespan,
 )
 app.add_middleware(

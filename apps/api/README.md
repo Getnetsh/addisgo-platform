@@ -13,7 +13,7 @@ Copy-Item .env.example .env
 uvicorn app.main:app --reload --port 8000
 ```
 
-Open `http://localhost:8000/docs` to inspect the API. Add a local Supabase project URL and service-role key to `.env` for authenticated development reads. Booking creation currently returns `503` in every environment until a payment provider and verified settlement flow are implemented.
+Open `http://localhost:8000/docs` to inspect the API in development. Swagger UI (`/docs`), ReDoc (`/redoc`), and the raw schema (`/openapi.json`) are disabled when `APP_ENV=production`. Add a local Supabase project URL and service-role key to `.env` for authenticated development reads. Booking creation currently returns `503` in every environment until a payment provider and verified settlement flow are implemented.
 
 ## Runtime environment and probes
 

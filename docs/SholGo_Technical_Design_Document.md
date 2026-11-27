@@ -131,7 +131,7 @@ Numeric targets below are initial engineering objectives for staging and pilot; 
 | Identity | Supabase Auth. | OTP flow and API token validation in code. | Production OTP provider, abuse controls, MFA decision, account lifecycle. |
 | Object storage | Supabase Storage private `rider-avatars` bucket. | Migration seeds private bucket. | Validate Storage RLS, signed URL TTL, malware/content checking, deletion lifecycle. |
 | Local infra | Docker Desktop + Supabase CLI. | README. | Separate compose and cloud environment configuration; never share local secrets. |
-| API docs | FastAPI OpenAPI docs at `/docs` in local run. | API README. | Disable public interactive docs in production or protect them; publish versioned contract. |
+| API docs | FastAPI Swagger UI (`/docs`), ReDoc (`/redoc`), and OpenAPI schema (`/openapi.json`) are available outside production and disabled when `APP_ENV=production`. | `apps/api/app/main.py`, API README. | Keep docs disabled in production unless an authenticated, approved contract publication path is implemented; publish a versioned contract for client integration. |
 | Payments | None integrated in current repo. | Booking API sets confirmed directly. | Provider adapter, signed webhooks, reconciliation, refunds, idempotency, merchant-of-record decision. |
 | Push / SMS | No production delivery provider evidenced. | In-app notification rows only; demo OTP. | Provider abstraction and durable outbox / retry. |
 
@@ -285,7 +285,7 @@ Before production payments and multi-operator onboarding, add reviewed migration
 - Rider auth: `Authorization: Bearer <Supabase access token>`.
 - Operator auth: `X-Operator-Key` (shared key; must be replaced before production).
 - Request validation: Pydantic models in `apps/api/app/schemas.py` for most writes.
-- API server: FastAPI / Uvicorn; local OpenAPI at `/docs`.
+- API server: FastAPI / Uvicorn; Swagger UI, ReDoc, and OpenAPI are available outside production and disabled in production.
 - CORS: comma-separated `ALLOWED_ORIGINS`; current default includes localhost web and Expo development origin.
 - Response payloads mix Pydantic models and Supabase-shaped dictionaries. Target: stable response envelope, documented errors, and generated client types.
 

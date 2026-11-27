@@ -154,7 +154,7 @@ Use ISO date format (`YYYY-MM-DD`) and the project-approved timezone or UTC cons
 - **Evidence required:** Environment inventory; infrastructure/deployment record; secret scan; redaction check; staging rehearsal; alert test; encrypted backup and successful restore certificate; incident rota.
 - **Required acceptance:** Engineering owner, security owner, and operations lead.
 - **Status:** In progress
-- **Repository evidence (2026-11-27):** apps/api/app/config.py, apps/api/.env.example, apps/api/README.md, apps/api/app/main.py, and `GET /api/v1/health` / `GET /api/v1/ready`. Startup rejects non-HTTPS Supabase URLs, missing service credentials, configured shared operator keys, and insecure CORS origins; readiness checks both `trips` connectivity and the `bookings.payment_status` column required by boarding. Hosting, production secret delivery, alert ownership, backup/restore rehearsal, and on-call evidence remain.
+- **Repository evidence (2026-11-27):** apps/api/app/config.py, apps/api/.env.example, apps/api/README.md, apps/api/app/main.py, and `GET /api/v1/health` / `GET /api/v1/ready`. Startup rejects non-HTTPS Supabase URLs, missing service credentials, configured shared operator keys, and insecure CORS origins; readiness checks both `trips` connectivity and the `bookings.payment_status` column required by boarding. Swagger UI, ReDoc, and raw OpenAPI are disabled for production. Hosting, production secret delivery, alert ownership, backup/restore rehearsal, and on-call evidence remain.
 - **Linked issue / PR / release:** TBD
 - **Accepted by (name / role):** —  **Acceptance date (YYYY-MM-DD):** —
 - **Closed by (name / role):** —  **Closed date (YYYY-MM-DD):** —
