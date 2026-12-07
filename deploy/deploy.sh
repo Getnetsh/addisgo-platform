@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Sync SholGo to Hostinger VPS, build Docker images, configure Caddy, and start containers.
+# Usage: deploy/deploy.sh [user@host]
+set -euo pipefail
+HOST="${1:-root@2.25.240.19}"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+REMOTE=/opt/sholgo
+
+echo "1/4  syncing SholGo source to $HOST:$REMOTE/src"
+ssh "$HOST" "mkdir -p $REMOTE/src"
+rsync -az --delete \
+  --exclude node_modules --exclude .git --exclude .next --exclude 2026-11-12 \
+  --exclude '*.log' --exclude '.DS_Store' --exclude '__pycache__' --exclude '*.pyc' \
+  "$ROOT/" "$HOST:$REMOTE/src/"
+
+echo "2/4  copying compose and server scripts"
+scp -q "$ROOT/deploy/docker-compose.yml" "$ROOT/deploy/run.sh" "$ROOT/deploy/add-caddy-block.sh" "$HOST:$REMOTE/"
+ssh "$HOST" "chmod +x $REMOTE/run.sh $REMOTE/add-caddy-block.sh; [ -f $REMOTE/.env ] || install -m 600 /dev/null $REMOTE/.env"
+
+echo "3/4  building API and Web Docker images on $HOST"
+ssh "$HOST" "set -o pipefail; cd $REMOTE/src && docker build -f deploy/Dockerfile.api -t sholgo-api:latest . 2>&1 | tail -5"
+ssh "$HOST" "set -o pipefail; cd $REMOTE/src && docker build -f deploy/Dockerfile.web -t sholgo-web:latest . 2>&1 | tail -5"
+
+echo "4/4  starting containers and updating Caddy"
+ssh "$HOST" "bash $REMOTE/run.sh && bash $REMOTE/add-caddy-block.sh"
+echo "Done. Live at https://sholgo.sholit.com"
