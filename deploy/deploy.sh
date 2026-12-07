@@ -14,8 +14,8 @@ rsync -az --delete \
   "$ROOT/" "$HOST:$REMOTE/src/"
 
 echo "2/4  copying compose and server scripts"
-scp -q "$ROOT/deploy/docker-compose.yml" "$ROOT/deploy/run.sh" "$ROOT/deploy/add-caddy-block.sh" "$HOST:$REMOTE/"
-ssh "$HOST" "chmod +x $REMOTE/run.sh $REMOTE/add-caddy-block.sh; [ -f $REMOTE/.env ] || install -m 600 /dev/null $REMOTE/.env"
+scp -q "$ROOT/deploy/docker-compose.yml" "$ROOT/deploy/run.sh" "$ROOT/deploy/add-caddy-block.sh" "$ROOT/deploy/set-supabase-key.sh" "$HOST:$REMOTE/"
+ssh "$HOST" "chmod +x $REMOTE/run.sh $REMOTE/add-caddy-block.sh $REMOTE/set-supabase-key.sh; [ -f $REMOTE/.env ] || install -m 600 /dev/null $REMOTE/.env"
 
 echo "3/4  building API and Web Docker images on $HOST"
 ssh "$HOST" "set -o pipefail; cd $REMOTE/src && docker build -f deploy/Dockerfile.api -t sholgo-api:latest . 2>&1 | tail -5"
