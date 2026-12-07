@@ -19,7 +19,7 @@ ssh "$HOST" "chmod +x $REMOTE/run.sh $REMOTE/add-caddy-block.sh; [ -f $REMOTE/.e
 
 echo "3/4  building API and Web Docker images on $HOST"
 ssh "$HOST" "set -o pipefail; cd $REMOTE/src && docker build -f deploy/Dockerfile.api -t sholgo-api:latest . 2>&1 | tail -5"
-ssh "$HOST" "set -o pipefail; cd $REMOTE/src && docker build -f deploy/Dockerfile.web -t sholgo-web:latest . 2>&1 | tail -5"
+ssh "$HOST" "set -o pipefail; cd $REMOTE/src && set -a; [ -f $REMOTE/.env ] && . $REMOTE/.env; [ -f apps/web/.env.example ] && [ -z \"\${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:-}\" ] && . apps/web/.env.example; set +a; docker build -f deploy/Dockerfile.web --build-arg NEXT_PUBLIC_API_URL=https://sholgo.sholit.com/api/v1 --build-arg NEXT_PUBLIC_SUPABASE_URL=\"\${NEXT_PUBLIC_SUPABASE_URL:-https://bmdkqaangzrwzozftdrx.supabase.co}\" --build-arg NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=\"\${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:-}\" -t sholgo-web:latest . 2>&1 | tail -5"
 
 echo "4/4  starting containers and updating Caddy"
 ssh "$HOST" "bash $REMOTE/run.sh && bash $REMOTE/add-caddy-block.sh"
