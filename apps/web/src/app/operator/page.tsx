@@ -1,6 +1,8 @@
 "use client";
 
+import type { OperatorAnalyticsSummary, PaginatedTripsResponse } from "@addisgo/types";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
 import styles from "./operator.module.css";
 
 type Trip = {
@@ -79,6 +81,9 @@ type TrackingForm = {
 type RefundRequest = {
   id: string;
   status: "requested" | "reviewing" | "approved" | "rejected";
+  settlement_status?: "pending" | "settled" | "failed" | null;
+  settlement_reference?: string | null;
+  settled_at?: string | null;
   reason: string;
   review_note?: string | null;
   created_at: string;
@@ -133,7 +138,13 @@ const initialTrackingForm: TrackingForm = {
 
 export default function OperatorDashboard() {
   const [key, setKey] = useState("");
+  const [staffToken, setStaffToken] = useState("");
+  const [staffEmail, setStaffEmail] = useState("");
   const [trips, setTrips] = useState<Trip[]>([]);
+  const [tripsPage, setTripsPage] = useState(1);
+  const [tripsTotal, setTripsTotal] = useState(0);
+  const [tripsTotalPages, setTripsTotalPages] = useState(1);
+  const tripsPageSize = 10;
   const [form, setForm] = useState<Form>(initialForm);
   const [alertForm, setAlertForm] = useState<AlertForm>(initialAlertForm);
   const [adding, setAdding] = useState(false);
@@ -167,9 +178,22 @@ export default function OperatorDashboard() {
   const [refundRequests, setRefundRequests] = useState<RefundRequest[]>([]);
   const [refundNotes, setRefundNotes] = useState<Record<string, string>>({});
   const [reviewingRefund, setReviewingRefund] = useState<string | null>(null);
+  const [settlingRefund, setSettlingRefund] = useState<string | null>(null);
+  const [overrideTarget, setOverrideTarget] = useState<{
+    bookingId: string;
+    reference: string;
+    passengerName: string;
+    currentStatus: string;
+  } | null>(null);
+  const [overrideStatus, setOverrideStatus] = useState<"not_checked_in" | "checked_in" | "boarded" | "no_show">("boarded");
+  const [overrideReason, setOverrideReason] = useState("");
+  const [submittingOverride, setSubmittingOverride] = useState(false);
+  const [analyticsSummary, setAnalyticsSummary] = useState<OperatorAnalyticsSummary | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState("");
+  const hasAuth = Boolean(key || staffToken);
   const bookedSeats = trips.reduce(
     (total, trip) =>
       total +
@@ -299,22 +323,53 @@ export default function OperatorDashboard() {
     setAccessibleSeatText(manifestTrip ? serializeAccessibleSeats(manifestTrip.trip_seats ?? []) : "");
   }, [manifestTripId, trips]);
 
-  async function loadTrips(operatorKey = key) {
-    if (!operatorKey) return;
+  function authHeaders(overrideKey = key, overrideToken = staffToken): Record<string, string> {
+    const headers: Record<string, string> = {};
+    if (overrideKey) headers["X-Operator-Key"] = overrideKey;
+    if (overrideToken) headers.Authorization = `Bearer ${overrideToken}`;
+    return headers;
+  }
+
+  async function loadTrips(
+    operatorKey = key,
+    token = staffToken,
+    page = tripsPage,
+  ) {
+    if (!operatorKey && !token) return;
     setLoading(true);
     setNotice("");
     try {
-      const response = await fetch(`${apiUrl}/operator/trips`, {
-        headers: { "X-Operator-Key": operatorKey },
+      const params = new URLSearchParams({
+        page: String(page),
+        page_size: String(tripsPageSize),
+      });
+      if (tripSearch.trim()) params.set("search", tripSearch.trim());
+      if (statusFilter !== "all") params.set("status", statusFilter);
+      const response = await fetch(`${apiUrl}/operator/trips?${params.toString()}`, {
+        headers: authHeaders(operatorKey, token),
       });
       const body = await response.json();
       if (!response.ok)
         throw new Error(body.detail ?? "Could not load live trips.");
-      setTrips(body as Trip[]);
-      void loadRefundRequests(operatorKey);
-      void loadAuditLog(operatorKey);
-      window.sessionStorage.setItem("addisgo-operator-key", operatorKey);
-      setLastUpdated(new Date());
+      if (Array.isArray(body)) {
+        setTrips(body as Trip[]);
+        setTripsTotal(body.length);
+        setTripsTotalPages(1);
+        setTripsPage(1);
+        setLastUpdated(new Date());
+      } else {
+        const paginated = body as PaginatedTripsResponse<Trip>;
+        const items = Array.isArray(paginated.items) ? paginated.items : [];
+        setTrips(items);
+        setTripsTotal(Number(paginated.total ?? items.length));
+        setTripsPage(Number(paginated.page ?? page));
+        setTripsTotalPages(Math.max(1, Number(paginated.total_pages ?? 1)));
+        setLastUpdated(paginated.synced_at ? new Date(paginated.synced_at) : new Date());
+      }
+      void loadRefundRequests(operatorKey, token);
+      void loadAuditLog(operatorKey, token);
+      void loadAnalyticsSummary(operatorKey, token);
+      if (operatorKey) window.sessionStorage.setItem("addisgo-operator-key", operatorKey);
     } catch (error) {
       setTrips([]);
       setNotice(
@@ -325,13 +380,30 @@ export default function OperatorDashboard() {
     }
   }
 
-  async function loadAuditLog(operatorKey = key) {
-    if (!operatorKey) return;
+  async function loadAnalyticsSummary(operatorKey = key, token = staffToken) {
+    if (!operatorKey && !token) return;
+    setAnalyticsLoading(true);
+    try {
+      const response = await fetch(`${apiUrl}/operator/analytics/summary`, {
+        headers: authHeaders(operatorKey, token),
+      });
+      if (!response.ok) return;
+      const body = (await response.json()) as OperatorAnalyticsSummary;
+      setAnalyticsSummary(body);
+    } catch {
+      // Summary endpoint may not be available in all local environments
+    } finally {
+      setAnalyticsLoading(false);
+    }
+  }
+
+  async function loadAuditLog(operatorKey = key, token = staffToken) {
+    if (!operatorKey && !token) return;
     setAuditLoading(true);
     setAuditError("");
     try {
       const response = await fetch(`${apiUrl}/operator/audit-log`, {
-        headers: { "X-Operator-Key": operatorKey },
+        headers: authHeaders(operatorKey, token),
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.detail ?? "Could not load the audit log.");
@@ -343,11 +415,11 @@ export default function OperatorDashboard() {
     }
   }
 
-  async function loadRefundRequests(operatorKey = key) {
-    if (!operatorKey) return;
+  async function loadRefundRequests(operatorKey = key, token = staffToken) {
+    if (!operatorKey && !token) return;
     try {
       const response = await fetch(`${apiUrl}/operator/refund-requests`, {
-        headers: { "X-Operator-Key": operatorKey },
+        headers: authHeaders(operatorKey, token),
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.detail ?? "Could not load refund requests.");
@@ -362,7 +434,7 @@ export default function OperatorDashboard() {
     try {
       const response = await fetch(`${apiUrl}/operator/refund-requests/${request.id}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json", "X-Operator-Key": key },
+        headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({ status, review_note: refundNotes[request.id] ?? "" }),
       });
       const body = await response.json();
@@ -377,16 +449,94 @@ export default function OperatorDashboard() {
     }
   }
 
+  async function settleRefund(request: RefundRequest) {
+    setSettlingRefund(request.id);
+    setNotice("");
+    try {
+      const response = await fetch(`${apiUrl}/operator/refunds/${request.id}/settle`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ settlement_note: refundNotes[request.id] ?? "" }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail ?? "Could not settle this refund.");
+      setRefundRequests((current) =>
+        current.map((item) =>
+          item.id === request.id
+            ? {
+                ...item,
+                settlement_status: body.settlement_status ?? "settled",
+                settlement_reference: body.settlement_reference ?? item.settlement_reference,
+                settled_at: body.settled_at ?? new Date().toISOString(),
+              }
+            : item,
+        ),
+      );
+      void loadAuditLog();
+      void loadAnalyticsSummary();
+      setNotice("Refund settlement recorded and queued with payment provider.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not settle this refund.");
+    } finally {
+      setSettlingRefund(null);
+    }
+  }
+
+  async function submitBoardingOverride(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!overrideTarget || !overrideReason.trim()) return;
+    setSubmittingOverride(true);
+    setNotice("");
+    try {
+      const response = await fetch(`${apiUrl}/operator/tickets/${overrideTarget.bookingId}/boarding-override`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({
+          boarding_status: overrideStatus,
+          reason: overrideReason.trim(),
+        }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail ?? "Could not apply boarding override.");
+      setTrips((current) =>
+        current.map((trip) => ({
+          ...trip,
+          bookings: trip.bookings?.map((booking) =>
+            booking.id === overrideTarget.bookingId ? { ...booking, ...body } : booking,
+          ),
+        })),
+      );
+      setNotice(`Supervised boarding override applied for ${overrideTarget.reference}.`);
+      setOverrideTarget(null);
+      setOverrideReason("");
+      void loadAuditLog();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not apply boarding override.");
+    } finally {
+      setSubmittingOverride(false);
+    }
+  }
+
   function auditActionLabel(action: string) {
     return action.split(".").map((part) => part.replaceAll("_", " ")).join(" · ");
   }
 
   useEffect(() => {
     const savedKey = window.sessionStorage.getItem("addisgo-operator-key") ?? "";
-    if (savedKey) {
-      setKey(savedKey);
-      void loadTrips(savedKey);
-    }
+    if (savedKey) setKey(savedKey);
+    void createClient().auth.getSession().then(({ data }) => {
+      const token = data.session?.access_token ?? "";
+      const email = data.session?.user?.email ?? data.session?.user?.phone ?? "";
+      if (token) {
+        setStaffToken(token);
+        setStaffEmail(email);
+      }
+      if (savedKey || token) {
+        void loadTrips(savedKey, token, 1);
+      }
+    }).catch(() => {
+      if (savedKey) void loadTrips(savedKey, "", 1);
+    });
     // Restore the operator session once when the portal opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -426,7 +576,7 @@ export default function OperatorDashboard() {
       const seats = parseSeatLayout(newTripSeatLayoutText, newTripBlockedSeatText, newTripAccessibleSeatText);
       const response = await fetch(`${apiUrl}/operator/trips`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Operator-Key": key },
+        headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({
           ...form,
           fare_etb: Number(form.fare_etb),
@@ -461,7 +611,7 @@ export default function OperatorDashboard() {
       const seats = parseSeatLayout(seatLayoutText, blockedSeatText, accessibleSeatText);
       const response = await fetch(`${apiUrl}/operator/trips/${manifestTrip.id}/seats`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json", "X-Operator-Key": key },
+        headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({ seats }),
       });
       const body = await response.json();
@@ -483,7 +633,7 @@ export default function OperatorDashboard() {
       const selectedTrip = trips.find((trip) => trip.id === alertForm.route_id);
       const response = await fetch(`${apiUrl}/operator/service-alerts`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Operator-Key": key },
+        headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({
           route_id: selectedTrip?.route?.id,
           service_type: selectedTrip?.route?.service_type,
@@ -511,7 +661,7 @@ export default function OperatorDashboard() {
     try {
       const response = await fetch(`${apiUrl}/operator/trips/${trip.id}/status`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json", "X-Operator-Key": key },
+        headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({ is_bookable: !trip.is_bookable }),
       });
       const body = await response.json();
@@ -532,7 +682,7 @@ export default function OperatorDashboard() {
     try {
       const response = await fetch(`${apiUrl}/operator/bookings/${bookingId}/boarding`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json", "X-Operator-Key": key },
+        headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({ boarding_status: boardingStatus }),
       });
       const body = await response.json();
@@ -560,7 +710,7 @@ export default function OperatorDashboard() {
     try {
       const response = await fetch(`${apiUrl}/operator/trips/${manifestTrip.id}/tracking`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json", "X-Operator-Key": key },
+        headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({
           journey_status: trackingForm.journey_status,
           live_location_label: trackingForm.live_location_label.trim() || null,
@@ -586,7 +736,7 @@ export default function OperatorDashboard() {
     if (!manifestTrip) return;
     const response = await fetch(`${apiUrl}/operator/trips/${manifestTrip.id}/tracking`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json", "X-Operator-Key": key },
+      headers: { "Content-Type": "application/json", ...authHeaders() },
       body: JSON.stringify({
         journey_status: "on_route",
         live_location_label: trackingForm.live_location_label.trim() || null,
@@ -736,7 +886,7 @@ export default function OperatorDashboard() {
     try {
       const response = await fetch(`${apiUrl}/operator/tickets/validate`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Operator-Key": key },
+        headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({ ticket_reference: entered, trip_id: manifestTrip.id }),
       });
       const booking = await response.json();
@@ -966,7 +1116,7 @@ export default function OperatorDashboard() {
               </div>
               <div className={styles.formActions}>
                 <button className={styles.cancelButton} onClick={() => setAdding(false)} type="button">Cancel</button>
-                <button className={styles.primaryButton} disabled={saving || !key} type="submit">
+                <button className={styles.primaryButton} disabled={saving || !hasAuth} type="submit">
                   {saving ? "Publishing…" : "Publish departure"} <span aria-hidden="true">→</span>
                 </button>
               </div>
@@ -994,7 +1144,7 @@ export default function OperatorDashboard() {
                 <Field label="Update title" value={alertForm.title} onChange={(value) => updateAlert("title", value)} placeholder="Traffic delay near Meskel Square" />
                 <label className={styles.field}>Rider message<textarea value={alertForm.detail} onChange={(event) => updateAlert("detail", event.target.value)} placeholder="Allow an extra 15 minutes before travelling." /></label>
               </div>
-              <div className={styles.formActions}><button className={styles.cancelButton} onClick={() => setAlerting(false)} type="button">Cancel</button><button className={styles.primaryButton} disabled={publishingAlert || !key || !alertForm.title.trim() || !alertForm.detail.trim()} type="submit">{publishingAlert ? "Publishing…" : "Publish update"} <span aria-hidden="true">→</span></button></div>
+              <div className={styles.formActions}><button className={styles.cancelButton} onClick={() => setAlerting(false)} type="button">Cancel</button><button className={styles.primaryButton} disabled={publishingAlert || !hasAuth || !alertForm.title.trim() || !alertForm.detail.trim()} type="submit">{publishingAlert ? "Publishing…" : "Publish update"} <span aria-hidden="true">→</span></button></div>
             </form>
           )}
 
@@ -1004,22 +1154,31 @@ export default function OperatorDashboard() {
                 <span className={styles.departureIcon} aria-hidden="true">▣</span>
                 <div>
                   <h2>Live Departures</h2>
-                  <p>{key ? `${trips.length} scheduled ${trips.length === 1 ? "trip" : "trips"}` : "Enter your key to load the schedule"}</p>
+                  <p>
+                    {hasAuth
+                      ? `${tripsTotal || trips.length} scheduled ${(tripsTotal || trips.length) === 1 ? "trip" : "trips"} · ${staffToken ? `Staff JWT (${staffEmail || "signed in"})` : "Local dev X-Operator-Key"}`
+                      : "Sign in as staff or enter your local-dev key to load the schedule"}
+                  </p>
                 </div>
               </div>
               <div className={styles.departureActions}>
-                <button className={styles.refreshButton} disabled={!key || loading} onClick={() => void loadTrips()} type="button">
+                <button className={styles.refreshButton} disabled={!hasAuth || loading} onClick={() => void loadTrips(key, staffToken, tripsPage)} type="button">
                   <span aria-hidden="true">↻</span> {loading ? "Refreshing…" : "Refresh"}
                 </button>
-                <span className={styles.liveTag}><span /> Live</span>
+                <span className={styles.liveTag}>
+                  <span />{" "}
+                  {lastUpdated
+                    ? `Fresh · ${lastUpdated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                    : "Live"}
+                </span>
               </div>
             </div>
-            {!key && (
+            {!hasAuth && (
               <form
                 className={styles.scheduleConnect}
                 onSubmit={(event) => {
                   event.preventDefault();
-                  void loadTrips();
+                  void loadTrips(key, staffToken, 1);
                 }}
               >
                 <label className={styles.srOnly} htmlFor="operator-key">Private operator key</label>
@@ -1029,7 +1188,7 @@ export default function OperatorDashboard() {
                     autoComplete="off"
                     id="operator-key"
                     onChange={(event) => setKey(event.target.value)}
-                    placeholder="Paste your private operator key"
+                    placeholder="Paste local-dev X-Operator-Key (or sign in via Supabase staff JWT)"
                     type="password"
                     value={key}
                   />
@@ -1043,11 +1202,29 @@ export default function OperatorDashboard() {
               <div className={styles.operationsToolbar}>
                 <label className={styles.tripSearch}>
                   <span aria-hidden="true">⌕</span>
-                  <input aria-label="Search departures" onChange={(event) => setTripSearch(event.target.value)} placeholder="Search route, stop, coach…" value={tripSearch} />
+                  <input
+                    aria-label="Search departures"
+                    onChange={(event) => setTripSearch(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        void loadTrips(key, staffToken, 1);
+                      }
+                    }}
+                    placeholder="Search route, stop, coach…"
+                    value={tripSearch}
+                  />
                 </label>
                 <div className={styles.statusFilters} role="tablist" aria-label="Departure status">
                   {(["all", "open", "paused", "attention"] as const).map((filter) => (
-                    <button aria-selected={statusFilter === filter} className={statusFilter === filter ? styles.statusFilterActive : ""} key={filter} onClick={() => setStatusFilter(filter)} role="tab" type="button">
+                    <button
+                      aria-selected={statusFilter === filter}
+                      className={statusFilter === filter ? styles.statusFilterActive : ""}
+                      key={filter}
+                      onClick={() => setStatusFilter(filter)}
+                      role="tab"
+                      type="button"
+                    >
                       {filter === "all" ? "All" : filter === "open" ? "Open" : filter === "paused" ? "Paused" : "Needs attention"}
                     </button>
                   ))}
@@ -1081,14 +1258,36 @@ export default function OperatorDashboard() {
             ) : (
               <div className={styles.emptyState}>
                 <span className={styles.emptyIcon}>◷</span>
-                <h3>{loading ? "Loading your schedule…" : key ? "No departures yet" : "Your schedule is waiting"}</h3>
-                <p>{loading ? "Fetching the latest operator data." : key ? "Create your first trip to start selling seats." : "Connect with your operator key above to see live departures and manage your fleet."}</p>
-                {key && !loading && <button className={styles.textButton} onClick={() => setAdding(true)} type="button">Create your first trip <span aria-hidden="true">→</span></button>}
+                <h3>{loading ? "Loading your schedule…" : hasAuth ? "No departures yet" : "Your schedule is waiting"}</h3>
+                <p>{loading ? "Fetching the latest operator data." : hasAuth ? "Create your first trip to start selling seats." : "Connect with your staff session or local-dev operator key above to see live departures and manage your fleet."}</p>
+                {hasAuth && !loading && <button className={styles.textButton} onClick={() => setAdding(true)} type="button">Create your first trip <span aria-hidden="true">→</span></button>}
               </div>
             )}
             <div className={styles.tableFooter}>
-              <span>{lastUpdated ? `${filteredTrips.length} of ${trips.length} departures · Synced ${lastUpdated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Waiting for schedule connection"}</span>
-              <a href="/bookings">View all bookings <span aria-hidden="true">→</span></a>
+              <span>{lastUpdated ? `${filteredTrips.length} of ${tripsTotal || trips.length} departures · Synced ${lastUpdated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Waiting for schedule connection"}</span>
+              {tripsTotalPages > 1 ? (
+                <div className={styles.rowActions} role="navigation" aria-label="Departures pagination">
+                  <button
+                    className={styles.rowAction}
+                    disabled={loading || tripsPage <= 1}
+                    onClick={() => void loadTrips(key, staffToken, tripsPage - 1)}
+                    type="button"
+                  >
+                    ← Prev
+                  </button>
+                  <span>Page {tripsPage} of {tripsTotalPages}</span>
+                  <button
+                    className={styles.rowAction}
+                    disabled={loading || tripsPage >= tripsTotalPages}
+                    onClick={() => void loadTrips(key, staffToken, tripsPage + 1)}
+                    type="button"
+                  >
+                    Next →
+                  </button>
+                </div>
+              ) : (
+                <a href="/bookings">View all bookings <span aria-hidden="true">→</span></a>
+              )}
             </div>
           </section>
 
@@ -1161,7 +1360,7 @@ export default function OperatorDashboard() {
                   <label className={styles.field}>Accessible seats
                     <input onChange={(event) => setAccessibleSeatText(event.target.value)} placeholder="1A, 2A" value={accessibleSeatText} />
                   </label>
-                  <button className={styles.secondaryButton} disabled={savingSeatLayout || !key} onClick={() => void saveTripSeatLayout()} type="button">{savingSeatLayout ? "Saving seats…" : "Save seat layout"}</button>
+                  <button className={styles.secondaryButton} disabled={savingSeatLayout || !hasAuth} onClick={() => void saveTripSeatLayout()} type="button">{savingSeatLayout ? "Saving seats…" : "Save seat layout"}</button>
                 </div>
                 <div className={styles.manifestList}>
                   <label className={styles.manifestSearch}><span aria-hidden="true">⌕</span><input aria-label="Search manifest" onChange={(event) => setManifestSearch(event.target.value)} placeholder="Search passenger, seat or reference…" value={manifestSearch} /></label>
@@ -1186,6 +1385,25 @@ export default function OperatorDashboard() {
                               {updatingBooking === booking.id ? "Saving…" : boardingActionLabel(booking.boarding_status)}
                             </button>
                             {!terminal && <button className={styles.noShowAction} disabled={!canMarkNoShow || updatingBooking === booking.id} onClick={() => booking.id && void updateBoarding(booking.id, "no_show")} title="Mark passenger as no-show at or after departure" type="button">No-show</button>}
+                            {booking.id && (
+                              <button
+                                className={styles.noShowAction}
+                                onClick={() => {
+                                  setOverrideStatus((booking.boarding_status as "not_checked_in" | "checked_in" | "boarded" | "no_show") ?? "boarded");
+                                  setOverrideReason("");
+                                  setOverrideTarget({
+                                    bookingId: booking.id!,
+                                    reference: booking.booking_reference ?? "Ticket",
+                                    passengerName: booking.passenger_name ?? "Passenger",
+                                    currentStatus: boardingLabel(booking.boarding_status),
+                                  });
+                                }}
+                                title="Supervised boarding correction (reason required)"
+                                type="button"
+                              >
+                                Override
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>;
@@ -1203,14 +1421,34 @@ export default function OperatorDashboard() {
             </div>
             {refundRequests.length ? <div className={styles.refundGrid}>{refundRequests.map((request) => (
               <article className={styles.refundCard} key={request.id}>
-                <div className={styles.refundCardTop}><span className={`${styles.refundStatus} ${styles[`refund_${request.status}`]}`}>{request.status}</span><small>{new Date(request.created_at).toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</small></div>
+                <div className={styles.refundCardTop}>
+                  <span className={`${styles.refundStatus} ${styles[`refund_${request.status}`]}`}>Review: {request.status}</span>
+                  {request.settlement_status && (
+                    <span className={styles.refundStatus}>Settlement: {request.settlement_status}</span>
+                  )}
+                  <small>{new Date(request.created_at).toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</small>
+                </div>
                 <h3>{request.booking?.booking_reference ?? "Ticket"} · ETB {Number(request.booking?.total_amount ?? 0).toLocaleString()}</h3>
                 <p><b>{request.booking?.passenger_name ?? "Rider"}</b> · Seat {request.booking?.seat_number ?? "—"} · {request.booking?.trip?.routes?.public_code ?? "Route"}</p>
                 <div className={styles.refundReason}><small>RIDER REASON</small><span>{request.reason}</span></div>
                 {request.status === "requested" || request.status === "reviewing" ? <>
                   <textarea aria-label={`Review note for ${request.booking?.booking_reference ?? "ticket"}`} onChange={(event) => setRefundNotes((current) => ({ ...current, [request.id]: event.target.value }))} placeholder="Optional note for the rider" value={refundNotes[request.id] ?? request.review_note ?? ""} />
                   <div className={styles.refundActions}><button disabled={reviewingRefund === request.id} onClick={() => void reviewRefund(request, "reviewing")} type="button">Review</button><button disabled={reviewingRefund === request.id} onClick={() => void reviewRefund(request, "approved")} type="button">Approve</button><button className={styles.rejectRefund} disabled={reviewingRefund === request.id} onClick={() => void reviewRefund(request, "rejected")} type="button">Reject</button></div>
-                </> : <p className={styles.refundReviewNote}>{request.review_note || "No review note added."}</p>}
+                </> : (
+                  <>
+                    <p className={styles.refundReviewNote}>{request.review_note || "No review note added."}</p>
+                    {request.status === "approved" && request.settlement_status !== "settled" && (
+                      <div className={styles.refundActions}>
+                        <button disabled={settlingRefund === request.id} onClick={() => void settleRefund(request)} type="button">
+                          {settlingRefund === request.id ? "Settling…" : "Settle refund"}
+                        </button>
+                      </div>
+                    )}
+                    {request.settlement_reference && (
+                      <p className={styles.refundReviewNote}>Settlement ref: {request.settlement_reference}</p>
+                    )}
+                  </>
+                )}
               </article>
             ))}</div> : <div className={styles.refundEmpty}><span>↶</span><h3>No refund requests</h3><p>New rider cancellation requests will appear here.</p></div>}
           </section>
@@ -1258,14 +1496,30 @@ export default function OperatorDashboard() {
 
           <section className={styles.reportsSection} id="reports">
             <div className={styles.reportsHeader}>
-              <div><p className={styles.eyebrow}>ROUTE INTELLIGENCE</p><h2>Performance overview</h2><p>Operational results calculated from your live schedule and confirmed bookings.</p></div>
+              <div><p className={styles.eyebrow}>ANALYTICS & FINANCIAL SUMMARY</p><h2>Performance & settlement overview</h2><p>Gross merchandise value (GMV), refunded totals, and net settled revenue from your operator ledger.</p></div>
               <button className={styles.exportButton} disabled={!routePerformance.length} onClick={downloadOperationsReport} type="button"><span aria-hidden="true">⇩</span> Export CSV</button>
             </div>
             <div className={styles.reportMetrics}>
-              <ReportMetric label="Verified payment total" value={`ETB ${verifiedPaymentsTotal.toLocaleString()}`} note="Bookings with succeeded payment status" />
-              <ReportMetric label="Network occupancy" value={`${occupancy}%`} note={`${bookedSeats} of ${totalSeats} seats`} />
-              <ReportMetric label="Route coverage" value={String(routePerformance.length)} note="Active route codes" />
-              <ReportMetric label="Average fare" value={`ETB ${trips.length ? Math.round(trips.reduce((sum, trip) => sum + Number(trip.fare_etb), 0) / trips.length) : 0}`} note="Across departures" />
+              <ReportMetric
+                label="Gross Merchandise Value (GMV)"
+                value={analyticsLoading && !analyticsSummary ? "…" : `ETB ${(analyticsSummary?.gross_merchandise_value_etb ?? verifiedPaymentsTotal).toLocaleString()}`}
+                note="Total confirmed ticket sales before refunds"
+              />
+              <ReportMetric
+                label="Refunded"
+                value={analyticsLoading && !analyticsSummary ? "…" : `ETB ${(analyticsSummary?.refunded_etb ?? 0).toLocaleString()}`}
+                note="Settled provider refunds"
+              />
+              <ReportMetric
+                label="Net Settled"
+                value={analyticsLoading && !analyticsSummary ? "…" : `ETB ${(analyticsSummary?.net_settled_etb ?? verifiedPaymentsTotal).toLocaleString()}`}
+                note="GMV minus settled refunds"
+              />
+              <ReportMetric
+                label="Network occupancy"
+                value={`${occupancy}%`}
+                note={`${bookedSeats} of ${totalSeats} seats`}
+              />
             </div>
             {routePerformance.length ? <div className={styles.routeReportList}>{routePerformance.map((route, index) => {
               const routeOccupancy = route.capacity ? Math.round((route.bookings / route.capacity) * 100) : 0;
@@ -1323,6 +1577,49 @@ export default function OperatorDashboard() {
           </footer>
         </div>
       </section>
+
+      {overrideTarget && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-[#05271f]/55 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Supervised boarding correction">
+          <form className={styles.tripForm} onSubmit={submitBoardingOverride}>
+            <div className={styles.formHeading}>
+              <div>
+                <p className={styles.eyebrow}>SUPERVISED CORRECTION</p>
+                <h2>Override boarding status</h2>
+                <p>{overrideTarget.passengerName} · {overrideTarget.reference} (currently {overrideTarget.currentStatus})</p>
+              </div>
+              <button className={styles.closeButton} onClick={() => setOverrideTarget(null)} type="button" aria-label="Close override dialog">×</button>
+            </div>
+            <div className={styles.formGrid}>
+              <label className={styles.field}>
+                New boarding status
+                <select value={overrideStatus} onChange={(event) => setOverrideStatus(event.target.value as typeof overrideStatus)}>
+                  <option value="not_checked_in">Not checked in</option>
+                  <option value="checked_in">Checked in</option>
+                  <option value="boarded">Boarded</option>
+                  <option value="no_show">No-show</option>
+                </select>
+              </label>
+              <label className={styles.field}>
+                Supervisor reason (required)
+                <textarea
+                  minLength={5}
+                  onChange={(event) => setOverrideReason(event.target.value)}
+                  placeholder="Explain why this boarding record is being corrected (recorded in the audit log)."
+                  required
+                  rows={3}
+                  value={overrideReason}
+                />
+              </label>
+            </div>
+            <div className={styles.formActions}>
+              <button className={styles.cancelButton} onClick={() => setOverrideTarget(null)} type="button">Cancel</button>
+              <button className={styles.primaryButton} disabled={submittingOverride || overrideReason.trim().length < 5} type="submit">
+                {submittingOverride ? "Applying…" : "Apply override"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </main>
   );
 }

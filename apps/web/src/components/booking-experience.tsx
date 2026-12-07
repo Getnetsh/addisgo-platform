@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { TicketQrCode } from "@/components/ticket-qr";
 import { createClient } from "@/lib/supabase/client";
-import type { ServiceType, Trip } from "@addisgo/types";
+import type { BookingGroup, BookingGroupRequest, PaymentIntent, ServiceType, Trip } from "@addisgo/types";
 
 const previewTrips: Trip[] = [
   { id: "demo-city-101", service: "city", label: "Route 101", operator: "Sheger City Bus", departure: "08:10", arrival: "08:42", duration: "32 min", origin: "Megenagna", destination: "Mexico Square", fare: 12, seats: 9, tag: "Frequent service", coach: "Standard city bus" },
@@ -82,7 +83,12 @@ export default function BookingExperience() {
   const [authStatus, setAuthStatus] = useState("");
   const [demoSignedIn, setDemoSignedIn] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
-  const [paymentState, setPaymentState] = useState<"ready" | "processing" | "success">("ready");
+  const [paymentState, setPaymentState] = useState<"ready" | "processing" | "pending" | "success" | "failed">("ready");
+  const [paymentIntent, setPaymentIntent] = useState<PaymentIntent | null>(null);
+  const [bookingGroup, setBookingGroup] = useState<BookingGroup | null>(null);
+  const [paymentError, setPaymentError] = useState("");
+  const [idempotencyKey, setIdempotencyKey] = useState("");
+  const paymentPollCancelled = useRef(false);
   const [continueAfterSignIn, setContinueAfterSignIn] = useState(false);
   const [origin, setOrigin] = useState("Megenagna");
   const [destination, setDestination] = useState("Mexico Square");
@@ -441,12 +447,15 @@ export default function BookingExperience() {
     setUnreadNotifications((current) => current + passengers);
     return reference;
   }
+  function generateIdempotencyKey() {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      return crypto.randomUUID();
+    }
+    return `sg-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+
   async function confirmBooking() {
     if (!selectedTrip) return;
-    if (process.env.NODE_ENV !== "development") {
-      setNotice("Online booking is unavailable until secure payment confirmation is connected. No ticket has been issued.");
-      return;
-    }
     if (selectedSeats.length !== passengers) {
       setNotice(`Select ${passengers - selectedSeats.length} more seat${passengers - selectedSeats.length === 1 ? "" : "s"} to continue.`);
       return;
@@ -459,40 +468,112 @@ export default function BookingExperience() {
     }
     const protectedSeats = await reserveSelectedSeats();
     if (!protectedSeats) return;
+    paymentPollCancelled.current = false;
+    setBookingGroup(null);
+    setPaymentIntent(null);
+    setPaymentError("");
+    setIdempotencyKey(generateIdempotencyKey());
     setPaymentState("ready");
     setPaymentOpen(true);
   }
+
+  function handleBookingGroupResult(group: BookingGroup) {
+    if (!selectedTrip) return false;
+    setBookingGroup(group);
+    setPaymentIntent(group.payment_intent);
+    const intentStatus = group.payment_intent?.status;
+    if (intentStatus === "succeeded" && group.status === "confirmed") {
+      const reference = group.bookings[0]?.booking_reference ?? group.group_reference;
+      saveBookingSnapshot(selectedTrip, reference);
+      showConfirmation("Booking confirmed", `Payment verified and ${passengers} seat${passengers === 1 ? " is" : "s are"} reserved in SholGo.`, reference);
+      setSeatHolds({});
+      setPaymentError("");
+      setPaymentState("success");
+      return true;
+    }
+    if (intentStatus === "failed") {
+      setPaymentError(group.payment_intent?.failure_reason ?? "Payment failed. Please retry or choose another method.");
+      setPaymentState("failed");
+      return false;
+    }
+    setPaymentError("");
+    setPaymentState("pending");
+    return null;
+  }
+
+  async function verifyBookingGroupPayment(groupId: string) {
+    const apiUrl = (process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000").replace(/\/api\/v1\/?$/, "");
+    const accessToken = await getAccessToken();
+    if (!accessToken) return null;
+    try {
+      const response = await fetch(`${apiUrl}/api/v1/booking-groups/${encodeURIComponent(groupId)}`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) return null;
+      return handleBookingGroupResult(data as BookingGroup);
+    } catch {
+      return null;
+    }
+  }
+
+  async function pollPaymentStatus(groupId: string) {
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 2000));
+      if (paymentPollCancelled.current) return;
+      const settled = await verifyBookingGroupPayment(groupId);
+      if (settled !== null) return;
+    }
+  }
+
   async function issueBooking() {
     if (!selectedTrip) return false;
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+    const apiUrl = (process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000").replace(/\/api\/v1\/?$/, "");
     const accessToken = await getAccessToken();
     if (!accessToken) { setAuthOpen(true); setAuthStatus("Sign in before booking."); return false; }
-    setIsBooking(true); setNotice("");
+    const activeKey = idempotencyKey || generateIdempotencyKey();
+    if (!idempotencyKey) setIdempotencyKey(activeKey);
+    const passengerPhone = phone || window.localStorage.getItem("addisgo-rider-phone") || "";
+    const payload: BookingGroupRequest = {
+      trip_id: selectedTrip.id,
+      payment_provider: "telebirr",
+      seats: selectedSeats.map((seat) => ({
+        seat_number: seat,
+        passenger_name: "SholGo Rider",
+        passenger_phone: passengerPhone,
+        hold_token: seatHolds[seat]?.token,
+      })),
+    };
+    setIsBooking(true); setNotice(""); setPaymentError("");
     try {
-      const bookings = await Promise.all(selectedSeats.map(async (seat) => {
-        const response = await fetch(apiUrl + "/api/v1/bookings", {method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${accessToken}`},body:JSON.stringify({trip_id:selectedTrip.id,seat_number:seat,passenger_name:"SholGo Rider",passenger_phone:phone,hold_token:seatHolds[seat]?.token})});
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(readableError(data.detail ?? data, "Booking service is temporarily unavailable."));
-        return data as { reference: string };
-      }));
-      const reference = bookings[0]?.reference;
-      saveBookingSnapshot(selectedTrip, reference);
-      showConfirmation("Booking confirmed", `Payment confirmed and ${passengers} seat${passengers === 1 ? " is" : "s are"} reserved in SholGo.`, reference);
-      setSeatHolds({});
-      return true;
+      const response = await fetch(`${apiUrl}/api/v1/booking-groups`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+          "Idempotency-Key": activeKey,
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(readableError(data.detail ?? data, "Booking service is temporarily unavailable."));
+      const group = data as BookingGroup;
+      const outcome = handleBookingGroupResult(group);
+      if (outcome === null) {
+        void pollPaymentStatus(group.id);
+      }
+      return outcome === true;
     } catch (error) {
-      setPaymentOpen(false);
-      await releaseSeatHolds();
-      setNotice(error instanceof Error ? error.message : "Booking service is temporarily unavailable.");
+      setPaymentError(error instanceof Error ? error.message : "Booking service is temporarily unavailable.");
+      setPaymentState("failed");
       return false;
     } finally { setIsBooking(false); }
   }
+
   async function completePayment() {
+    paymentPollCancelled.current = false;
     setPaymentState("processing");
-    await new Promise<void>((resolve) => window.setTimeout(resolve, 1200));
-    const issued = await issueBooking();
-    if (issued) setPaymentState("success");
-    else setPaymentState("ready");
+    await issueBooking();
   }
   async function requestOtp() {
     const normalizedPhone = phone.trim();
@@ -800,16 +881,34 @@ export default function BookingExperience() {
     {notice && !confirmation && <div className="fixed bottom-24 left-1/2 z-40 w-[min(420px,calc(100%-32px))] -translate-x-1/2 rounded-xl bg-[#102a24] px-4 py-3 text-center text-sm font-medium text-white shadow-xl" role="status">{notice}</div>}
     {paymentOpen && selectedTrip && (
       <PaymentModal
+        bookingGroup={bookingGroup}
         holdExpiresAt={Object.values(seatHolds)[0]?.expiresAt}
-        onClose={() => { void releaseSeatHolds(); setPaymentOpen(false); setPaymentState("ready"); }}
+        onClose={() => {
+          paymentPollCancelled.current = true;
+          void releaseSeatHolds();
+          setPaymentOpen(false);
+          setPaymentState("ready");
+          setPaymentIntent(null);
+          setBookingGroup(null);
+          setPaymentError("");
+        }}
         onComplete={completePayment}
         onDone={() => {
+          paymentPollCancelled.current = true;
           setPaymentOpen(false);
           setSelectedTrip(null);
           setSelectedSeats([]);
           setPaymentState("ready");
+          setPaymentIntent(null);
+          setBookingGroup(null);
+          setPaymentError("");
+        }}
+        onVerify={() => {
+          if (bookingGroup?.id) void verifyBookingGroupPayment(bookingGroup.id);
         }}
         passengers={passengers}
+        paymentError={paymentError}
+        paymentIntent={paymentIntent}
         selectedSeats={selectedSeats}
         state={paymentState}
         total={selectedTotal}
@@ -1083,26 +1182,40 @@ function SummaryRow({ label, light, value }: { label: string; light?: boolean; v
 }
 
 function PaymentModal({
+  bookingGroup,
   holdExpiresAt,
   onClose,
   onComplete,
   onDone,
+  onVerify,
   passengers,
+  paymentError,
+  paymentIntent,
   selectedSeats,
   state,
   total,
   trip,
 }: {
+  bookingGroup: BookingGroup | null;
   holdExpiresAt?: string;
   onClose: () => void;
   onComplete: () => void;
   onDone: () => void;
+  onVerify: () => void;
   passengers: number;
+  paymentError: string;
+  paymentIntent: PaymentIntent | null;
   selectedSeats: string[];
-  state: "ready" | "processing" | "success";
+  state: "ready" | "processing" | "pending" | "success" | "failed";
   total: number;
   trip: Trip;
 }) {
+  const isConfirmedPaid =
+    state === "success" &&
+    bookingGroup?.status === "confirmed" &&
+    bookingGroup?.payment_status === "succeeded";
+  const primaryBooking = bookingGroup?.bookings[0];
+
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-emerald-950/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Payment confirmation">
       <div className="w-full max-w-lg overflow-hidden rounded-[2rem] bg-white shadow-2xl">
@@ -1114,22 +1227,68 @@ function PaymentModal({
           <p className="relative mt-2 text-xs text-emerald-100">{passengers} × ETB {formatFare(trip.fare)}</p>
         </div>
         <div className="p-6">
-          {state === "success" ? (
+          {paymentIntent && (
+            <div className="mb-4 flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
+              <span className="font-bold text-slate-600">
+                Payment intent · {paymentIntent.provider.toUpperCase()}
+                {paymentIntent.provider_reference ? ` (${paymentIntent.provider_reference})` : ""}
+              </span>
+              <span className={`rounded-full px-2.5 py-0.5 font-black uppercase ${paymentIntent.status === "succeeded" ? "bg-emerald-100 text-emerald-800" : paymentIntent.status === "failed" ? "bg-rose-100 text-rose-700" : "bg-amber-100 text-amber-900"}`}>
+                {paymentIntent.status}
+              </span>
+            </div>
+          )}
+
+          {isConfirmedPaid ? (
             <>
               <BookingSteps active="ticket" />
               <div className="grid h-14 w-14 place-items-center rounded-full bg-emerald-100 text-2xl text-emerald-700">✓</div>
               <h2 className="mt-4 text-2xl font-black">Payment confirmed</h2>
               <p className="mt-2 text-sm leading-6 text-[var(--muted)]">Your ticket is ready for {selectedSeats.join(", ")}.</p>
-              <div className="mt-5 flex items-center justify-between rounded-2xl border border-[var(--line)] bg-[var(--cream)] p-4"><div><p className="text-xs font-bold text-[var(--orange)]">SHOLGO E-TICKET</p><p className="mt-1 font-bold">{trip.origin} → {trip.destination}</p><p className="text-sm text-[var(--muted)]">{trip.departure} · Seats {selectedSeats.join(", ")}</p></div><div className="grid h-16 w-16 grid-cols-5 gap-0.5 bg-white p-1">{Array.from({ length: 25 }, (_, index) => <span key={index} className={(index * 7 + selectedSeats.length) % 3 ? "bg-[var(--green-dark)]" : "bg-white"} />)}</div></div>
+              <div className="mt-5 flex items-center justify-between gap-4 rounded-2xl border border-[var(--line)] bg-[var(--cream)] p-4">
+                <div>
+                  <p className="text-xs font-bold text-[var(--orange)]">SHOLGO E-TICKET</p>
+                  <p className="mt-1 font-bold">{trip.origin} → {trip.destination}</p>
+                  <p className="text-sm text-[var(--muted)]">{trip.departure} · Seats {selectedSeats.join(", ")}</p>
+                  <p className="mt-1 font-mono text-xs font-bold text-slate-500">{primaryBooking?.booking_reference ?? bookingGroup.group_reference}</p>
+                </div>
+                <TicketQrCode
+                  bookingId={primaryBooking?.id}
+                  paymentStatus={bookingGroup.payment_status}
+                  reference={primaryBooking?.booking_reference ?? bookingGroup.group_reference}
+                  size={76}
+                  status={bookingGroup.status}
+                />
+              </div>
               <button className="mt-5 w-full rounded-xl bg-[var(--green)] py-3.5 font-black text-white" onClick={onDone} type="button">View confirmation</button>
+            </>
+          ) : state === "pending" ? (
+            <>
+              <BookingSteps active="payment" />
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+                <p className="font-black">Payment verification pending</p>
+                <p className="mt-1 text-xs leading-5 text-amber-900/80">
+                  We created your booking group ({bookingGroup?.group_reference}) and are verifying payment with {paymentIntent?.provider ?? "the payment provider"}. No boarding QR is issued until payment succeeds.
+                </p>
+                {paymentIntent?.checkout_url && (
+                  <a className="mt-3 inline-block rounded-lg bg-amber-900 px-3 py-1.5 text-xs font-black text-white" href={paymentIntent.checkout_url} rel="noreferrer" target="_blank">
+                    Complete provider checkout →
+                  </a>
+                )}
+              </div>
+              <button className="mt-5 w-full rounded-xl bg-[#107a48] py-3.5 font-black text-white" onClick={onVerify} type="button">Verify payment status</button>
+              <button className="mt-3 w-full py-2 text-sm font-bold text-[var(--muted)]" onClick={onClose} type="button">Close</button>
             </>
           ) : (
             <>
               <BookingSteps active="payment" />
               <div className="flex items-center gap-3 rounded-2xl bg-emerald-50 p-4"><span className="grid h-10 w-10 place-items-center rounded-full bg-white text-xl">🔒</span><div><p className="font-bold text-[var(--green-dark)]">Payment review</p><p className="mt-0.5 text-xs text-[var(--muted)]">Check your journey and seats before confirmation.</p></div></div>
               <div className="mt-5 space-y-3 rounded-2xl border border-[var(--line)] p-4 text-sm"><SummaryRow label="Journey" light value={trip.label} /><SummaryRow label="Seats" light value={selectedSeats.join(", ")} /><SummaryRow label="Passengers" light value={String(passengers)} /><div className="border-t border-[var(--line)] pt-3"><SummaryRow label="Total" light value={`ETB ${formatFare(total)}`} /></div></div>
+              {paymentError && <p className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700" role="alert">{paymentError}</p>}
               {holdExpiresAt && <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-center text-xs font-bold text-amber-800">Seats are protected while you complete checkout.</p>}
-              <button className="mt-5 w-full rounded-xl bg-[#107a48] py-3.5 font-black text-white disabled:opacity-60" disabled={state === "processing"} onClick={onComplete} type="button">{state === "processing" ? "Confirming payment…" : "Confirm payment"}</button>
+              <button className="mt-5 w-full rounded-xl bg-[#107a48] py-3.5 font-black text-white disabled:opacity-60" disabled={state === "processing"} onClick={onComplete} type="button">
+                {state === "processing" ? "Submitting booking & payment…" : state === "failed" ? "Retry payment" : "Confirm payment"}
+              </button>
               <button className="mt-3 w-full py-2 text-sm font-bold text-[var(--muted)]" onClick={onClose} type="button">Back to seats</button>
             </>
           )}

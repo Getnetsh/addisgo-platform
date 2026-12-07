@@ -4,6 +4,7 @@ const green = "#075C45";
 const darkGreen = "#043C2E";
 const gold = "#F0AF24";
 const ink = "#102D25";
+const muted = "#5D716A";
 
 export const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: darkGreen },
@@ -1728,7 +1729,27 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
+  trackingGpsBadgeStale: {
+    backgroundColor: "#FFF5E5",
+    borderColor: "#F2D199",
+  },
   trackingGpsText: { color: green, fontSize: 10, fontWeight: "900" },
+  trackingGpsTextStale: { color: "#8C5A00" },
+  rateLimitNotice: {
+    backgroundColor: "#FFF5E5",
+    borderColor: "#F2D199",
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  rateLimitNoticeText: {
+    color: "#8C5A00",
+    fontSize: 12,
+    fontWeight: "700",
+    lineHeight: 17,
+  },
   trackingEta: { alignItems: "flex-end", marginLeft: 8 },
   trackingEtaValue: { color: green, fontSize: 15, fontWeight: "900" },
   trackingEtaLabel: {

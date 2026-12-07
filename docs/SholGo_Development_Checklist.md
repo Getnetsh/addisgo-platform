@@ -4,7 +4,7 @@
 
 **Source:** [SholGo Technical Design Document](SholGo_Technical_Design_Document.md), especially the prioritized implementation backlog and release gates.
 
-**Progress snapshot:** Reviewed against the repository on 27 November 2026. Statuses below reflect implementation evidence only: **15 items are In progress**, **6 are Open**, and **0 are Accepted or Closed**. Items with partial code are **In progress**; the remaining items are **Open**. No item is marked **Accepted** or **Closed** because required acceptance evidence, independent approvals, and closure records are not present. Confirm the current branch and TDD revision before each planning cycle.
+**Progress snapshot:** Reviewed against the repository on 2026-12-07. Statuses below reflect implementation evidence only: **18 items are In progress** (code and migrations implemented for P0/P1/P2 technical items, pending live DB push, independent review, and runtime UAT), **3 are Open** (governance/business/legal/product-evaluation items: `DEV-P0-01`, `DEV-P0-11`, `DEV-P2-03`), and **0 are Accepted or Closed**. No item is marked **Accepted** or **Closed** because required acceptance evidence, independent approvals, and closure records are not present. Confirm the current branch and TDD revision before each planning cycle.
 
 ## How to use this checklist
 
@@ -51,7 +51,7 @@ Use ISO date format (`YYYY-MM-DD`) and the project-approved timezone or UTC cons
 - **Evidence required:** Role/action matrix; allow/deny test results for each role and unrelated operator; revocation test; security review; audit samples with actor identity; secret scan showing no shared credential in client build.
 - **Required acceptance:** Independent security reviewer and operator/product owner.
 - **Status:** In progress
-- **Repository evidence (2026-11-27):** apps/api/app/main.py, apps/api/app/config.py, and supabase/migrations/20261127000000_operator_audit_log.sql. Local operator routes still use the shared X-Operator-Key, and selected changes write to an append-only audit log. Production startup now rejects any configured shared key, so operator routes cannot be enabled there until per-staff identity, role scope, revocation, and actor attribution are implemented.
+- **Repository evidence (2026-12-07):** `supabase/migrations/20261207000000_operators_and_staff_identity.sql` adds `operators`, `operator_staff` (`admin`, `dispatcher`, `attendant`, `support`, `finance`, `route_scope`, revocation), and actor attribution on `operator_audit_log`. `apps/api/app/staff_auth.py` enforces Bearer JWT + `operator_staff` role/scope checks (with `X-Operator-Key` fallback restricted to non-production when no Bearer token is sent). `apps/web/src/app/operator/page.tsx` supports staff Bearer JWT auth.
 - **Linked issue / PR / release:** TBD
 - **Accepted by (name / role):** —  **Acceptance date (YYYY-MM-DD):** —
 - **Closed by (name / role):** —  **Closed date (YYYY-MM-DD):** —
@@ -64,7 +64,7 @@ Use ISO date format (`YYYY-MM-DD`) and the project-approved timezone or UTC cons
 - **Evidence required:** Reviewed state transition design; migration review; unit, API, and database tests for success/failure/retry/concurrent cases; reconciliation report showing no confirmed-unpaid booking.
 - **Required acceptance:** Independent backend reviewer and finance owner.
 - **Status:** In progress
-- **Repository evidence (2026-11-27):** apps/api/app/main.py, apps/mobile/src/mobile/api.ts, apps/mobile/app/index.tsx, apps/web/src/app/bookings/page.tsx, apps/web/src/app/ticket/page.tsx, supabase/migrations/20261105000000_seat_holds.sql, supabase/migrations/20261127000001_disable_direct_booking_inserts.sql, and supabase/migrations/20261127000002_payment_gated_boarding_state.sql. Booking creation returns 503 in every environment; authenticated rider inserts are removed; new `payment_status` values default legacy bookings to `unverified`. Web/mobile treat existing booking history and cached tickets as payment-unverified and do not show boarding QR codes; operator ticket validation/boarding rejects records without `succeeded` payment. Provider integration, payment/booking state model, atomic finalization, authoritative legacy-record reconciliation (including operator/manifest flows and database records), and settlement evidence remain. Apply migrations before deploying the changed operator API.
+- **Repository evidence (2026-12-07):** `supabase/migrations/20261207000001_payment_intents_and_group_booking.sql` adds `booking_groups`, `payment_intents`, `payment_webhook_events`, `payment_refunds`, and atomic RPCs `create_booking_group_with_payment_intent` and `finalize_payment_intent_and_bookings`. `apps/api/app/payments.py` implements `/api/v1/booking-groups` and `/api/v1/payments/intents/{intent_id}`; `apps/web/src/components/booking-experience.tsx` and `apps/mobile/src/mobile/api.ts` + `apps/mobile/app/index.tsx` wire atomic group checkout and payment-gated QR display. Live provider settlement and reconciliation UAT remain.
 - **Linked issue / PR / release:** TBD
 - **Accepted by (name / role):** —  **Acceptance date (YYYY-MM-DD):** —
 - **Closed by (name / role):** —  **Closed date (YYYY-MM-DD):** —
@@ -76,7 +76,8 @@ Use ISO date format (`YYYY-MM-DD`) and the project-approved timezone or UTC cons
 - **Acceptance criteria:** Invalid signatures, stale/replayed events, wrong merchant/account, amount, or currency are rejected; duplicate/out-of-order events do not duplicate business effects; uncertain outcomes remain pending; approval is never shown as settled without provider evidence.
 - **Evidence required:** Provider sandbox test record for success, failure, duplicate, invalid signature, mismatch, delayed callback, timeout, refund, and reconciliation; reviewed secret handling; finance-approved settlement procedure.
 - **Required acceptance:** Independent security reviewer, finance owner, and provider/business owner.
-- **Status:** Open
+- **Status:** In progress
+- **Repository evidence (2026-12-07):** `apps/api/app/payments.py` implements `PaymentProviderAdapter` (`SandboxPaymentAdapter`, `TelebirrPaymentAdapter` with HMAC-SHA256 signature verification, merchant/amount/currency validation), `POST /api/v1/payments/webhooks/{provider}` with `payment_webhook_events` replay protection, and `POST /api/v1/operator/refunds/{refund_request_id}/settle`; unit tests pass in `apps/api/tests/test_payments_and_webhooks.py`. Live provider sandbox/production testing and finance sign-off remain.
 - **Linked issue / PR / release:** TBD
 - **Accepted by (name / role):** —  **Acceptance date (YYYY-MM-DD):** —
 - **Closed by (name / role):** —  **Closed date (YYYY-MM-DD):** —
@@ -273,7 +274,8 @@ Use ISO date format (`YYYY-MM-DD`) and the project-approved timezone or UTC cons
 - **Acceptance criteria:** Reports distinguish GMV from recognized SholGo revenue; financial measures reconcile to provider/ledger records; personal data is minimized and reports are access controlled.
 - **Evidence required:** Approved metric dictionary; reconciliation sample; privacy/access review; report owner and refresh schedule.
 - **Required acceptance:** Finance owner, product owner, and privacy reviewer.
-- **Status:** Open
+- **Status:** In progress
+- **Repository evidence (2026-12-07):** `supabase/migrations/20261207000003_rls_hardening_and_analytics_views.sql` adds `operator_financial_summary` (`service_role` only, no rider PII), `apps/api/app/analytics_tenancy.py` exposes `GET /api/v1/operator/analytics/summary`, and `apps/web/src/app/operator/page.tsx` displays GMV, refunded, and net settled totals. Metric dictionary sign-off and ledger reconciliation remain.
 - **Linked issue / PR / release:** TBD
 - **Accepted by (name / role):** —  **Acceptance date (YYYY-MM-DD):** —
 - **Closed by (name / role):** —  **Closed date (YYYY-MM-DD):** —
@@ -285,7 +287,8 @@ Use ISO date format (`YYYY-MM-DD`) and the project-approved timezone or UTC cons
 - **Acceptance criteria:** Operator A cannot view or change Operator B data; imports validate ownership, time zones, fare/capacity, duplicates, and schedule changes; onboarding can be repeated using an approved runbook.
 - **Evidence required:** Operator isolation suite; representative import validation; onboarding rehearsal; partner data/contract approval; support and rollback procedure.
 - **Required acceptance:** Independent security reviewer, operator/partner lead, and product owner.
-- **Status:** Open
+- **Status:** In progress
+- **Repository evidence (2026-12-07):** `supabase/migrations/20261207000000_operators_and_staff_identity.sql` adds `operators`, `operator_staff`, and `operator_id` tenancy on `routes`/`trips`. `apps/api/app/analytics_tenancy.py` adds `POST /api/v1/operator/schedules/import` with route ownership, timezone, fare/capacity, and duplicate validation. Isolation integration suite and partner onboarding runbook remain.
 - **Linked issue / PR / release:** TBD
 - **Accepted by (name / role):** —  **Acceptance date (YYYY-MM-DD):** —
 - **Closed by (name / role):** —  **Closed date (YYYY-MM-DD):** —

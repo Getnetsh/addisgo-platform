@@ -30,10 +30,17 @@ from .schemas import (
     SeatHoldResponse,
     SupportRequestCreate,
 )
+from .analytics_tenancy import build_analytics_tenancy_router
+from .notifications_outbox import build_outbox_router
+from .observability import RequestContextMiddleware, configure_logging
+from .otp_auth import build_otp_router
+from .payments import build_payments_router
+from .qr_boarding import build_qr_boarding_router
 from .security import current_user_id
+from .staff_auth import resolve_staff_context
 from .supabase_client import get_supabase
 
-
+configure_logging()
 logger = logging.getLogger(__name__)
 
 
@@ -59,13 +66,31 @@ app.add_middleware(
     allow_origins=settings.origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "X-Operator-Key"],
+    allow_headers=["Authorization", "Content-Type", "X-Operator-Key", "Idempotency-Key", "X-Request-ID"],
 )
+app.add_middleware(RequestContextMiddleware)
+
+for _router in (
+    build_payments_router(),
+    build_qr_boarding_router(),
+    build_outbox_router(),
+    build_otp_router(),
+    build_analytics_tenancy_router(),
+):
+    if _router is not None:
+        app.include_router(_router)
 
 
-def require_operator_key(x_operator_key: Annotated[str | None, Header()] = None) -> None:
-    if not settings.operator_access_key or x_operator_key != settings.operator_access_key:
-        raise HTTPException(status_code=401, detail="Operator access is required.")
+def require_operator_key(
+    authorization: Annotated[str | None, Header()] = None,
+    x_operator_key: Annotated[str | None, Header()] = None,
+) -> None:
+    resolve_staff_context(
+        authorization=authorization,
+        x_operator_key=x_operator_key,
+        settings=settings,
+        supabase=get_supabase(),
+    )
 
 
 def record_operator_action(
@@ -272,41 +297,6 @@ def list_service_alerts() -> list[dict]:
         .limit(50)
         .execute()
     )
-    return response.data
-
-
-@app.get("/api/v1/operator/trips", dependencies=[Depends(require_operator_key)])
-def list_operator_trips() -> list[dict]:
-    """Protected live schedule for the operator portal."""
-    supabase = get_supabase()
-    base_select = (
-            "id,departure_at,arrival_at,fare_etb,coach_name,capacity,is_bookable,journey_status,"
-            "live_location_label,live_latitude,live_longitude,eta_minutes,progress_percent,tracking_updated_at,"
-            "route:routes(id,service_type,public_code,operator_name,"
-            "origin:origin_stop_id(name,city),destination:destination_stop_id(name,city)),"
-            "trip_seats(seat_number,row_number,column_number,category,is_blocked,blocked_reason),"
-        )
-    try:
-        response = (
-            supabase.table("trips")
-            .select(base_select + "bookings(id,booking_reference,seat_number,passenger_name,passenger_phone,total_amount,status,payment_status,boarding_status,checked_in_at,boarded_at,created_at)")
-            .order("departure_at", desc=True)
-            .limit(50)
-            .execute()
-        )
-    except Exception:
-        logger.warning("Boarding migration is not installed; returning a compatible operator manifest.")
-        response = (
-            supabase.table("trips")
-            .select(base_select + "bookings(id,booking_reference,seat_number,passenger_name,passenger_phone,total_amount,status,created_at)")
-            .order("departure_at", desc=True)
-            .limit(50)
-            .execute()
-        )
-        for trip in response.data:
-            for booking in trip.get("bookings") or []:
-                booking["boarding_status"] = "not_checked_in"
-                booking["payment_status"] = "unverified"
     return response.data
 
 

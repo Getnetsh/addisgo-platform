@@ -1,9 +1,12 @@
 "use client";
 
+import type { PaymentStatus } from "@addisgo/types";
 import { FormEvent, useEffect, useState } from "react";
+import { TicketQrCode } from "@/components/ticket-qr";
 import { createClient } from "@/lib/supabase/client";
 
 type Ticket = {
+  id: string;
   reference: string;
   route: string;
   departure: string;
@@ -11,6 +14,8 @@ type Ticket = {
   fare: number;
   coach?: string;
   status: string;
+  rawStatus: string;
+  paymentStatus: PaymentStatus;
   paymentVerified: boolean;
   passengers?: number;
   paymentMethod?: string;
@@ -40,15 +45,21 @@ export default function TicketPage() {
       const trip = match?.trips as Record<string, unknown> | null;
       const route = trip?.routes as Record<string, unknown> | null;
       const departureAt = typeof trip?.departure_at === "string" ? trip.departure_at : "";
+      const rawStatus = typeof match?.status === "string" ? match.status.toLowerCase() : "pending";
+      const paymentStatus = (typeof match?.payment_status === "string" ? match.payment_status.toLowerCase() : "unverified") as PaymentStatus;
+      const paymentVerified = rawStatus === "confirmed" && paymentStatus === "succeeded";
       setTicket(match ? {
+        id: String(match.id ?? ""),
         reference: String(match.booking_reference),
         route: `${route?.origin ?? "Addis Ababa"} → ${route?.destination ?? "Destination"}`,
         departure: departureAt ? new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(departureAt)) : "To be confirmed",
         seat: typeof match.seat_number === "string" ? match.seat_number : "—",
         fare: Number(match.total_amount ?? 0),
         coach: typeof trip?.coach_name === "string" ? trip.coach_name : undefined,
-        status: typeof match.status === "string" ? `${match.status.slice(0, 1).toUpperCase()}${match.status.slice(1)}` : "Confirmed",
-        paymentVerified: false,
+        status: `${rawStatus.slice(0, 1).toUpperCase()}${rawStatus.slice(1)}`,
+        rawStatus,
+        paymentStatus,
+        paymentVerified,
         passengers: 1,
       } : null);
     } catch {
@@ -144,7 +155,9 @@ export default function TicketPage() {
 
 function TicketCard({ copied, onCopy, ticket }: { copied: boolean; onCopy: () => void; ticket: Ticket }) {
   const [origin, destination] = ticket.route.split(/\s*(?:→|to|-)\s*/).filter(Boolean);
-  const cancelled = ticket.status === "Cancelled";
+  const cancelled = ticket.rawStatus === "cancelled";
+  const verified = ticket.rawStatus === "confirmed" && ticket.paymentStatus === "succeeded";
+  const pendingPayment = !cancelled && !verified && ticket.paymentStatus === "pending";
 
   return (
     <section className="adaptive-card mt-7 rounded-[30px] border border-emerald-950/10 bg-white shadow-[0_22px_60px_rgba(8,63,51,0.14)] print:mt-0 print:border print:shadow-none">
@@ -152,10 +165,16 @@ function TicketCard({ copied, onCopy, ticket }: { copied: boolean; onCopy: () =>
         <div className="absolute -right-16 -top-24 h-60 w-60 rounded-full border-[34px] border-white/5" />
         <div className="relative flex items-start justify-between gap-4">
           <div>
-            <p className="text-[11px] font-black tracking-[0.22em] text-[#f7c844]">ADDISGO · BOOKING RECORD</p>
-            <h2 className="mt-3 text-2xl font-black">Payment unverified</h2>
+            <p className="text-[11px] font-black tracking-[0.22em] text-[#f7c844]">
+              {verified ? "ADDISGO · VERIFIED BOARDING PASS" : "ADDISGO · BOOKING RECORD"}
+            </p>
+            <h2 className="mt-3 text-2xl font-black">
+              {verified ? "Ready to board" : cancelled ? "Booking cancelled" : pendingPayment ? "Payment verification pending" : "Payment unverified"}
+            </h2>
           </div>
-          <span className={`rounded-full px-3 py-1.5 text-xs font-black ${cancelled ? "bg-rose-100 text-rose-700" : "bg-amber-100 text-amber-900"}`}>{cancelled ? ticket.status : "Payment unverified"}</span>
+          <span className={`rounded-full px-3 py-1.5 text-xs font-black ${cancelled ? "bg-rose-100 text-rose-700" : verified ? "bg-emerald-100 text-emerald-900" : "bg-amber-100 text-amber-900"}`}>
+            {cancelled ? ticket.status : verified ? "Confirmed" : pendingPayment ? "Payment pending" : "Payment unverified"}
+          </span>
         </div>
 
         <div className="relative mt-8 flex items-center gap-3 sm:gap-5">
@@ -176,11 +195,14 @@ function TicketCard({ copied, onCopy, ticket }: { copied: boolean; onCopy: () =>
           <TicketInfo label="Departure" value={ticket.departure} />
           <TicketInfo label="Seat(s)" value={ticket.seat} />
           <TicketInfo label="Passengers" value={String(getPassengerCount(ticket))} />
-          <TicketInfo label="Amount on record" value={`ETB ${ticket.fare}`} />
+          <TicketInfo label={verified ? "Total paid" : "Amount on record"} value={`ETB ${ticket.fare}`} />
           <TicketInfo label="Coach" value={ticket.coach ?? "To be assigned"} />
           <TicketInfo label="Payment" value={ticket.paymentMethod ?? "Telebirr"} />
-          <TicketInfo label="Payment status" value={cancelled ? "Review required" : "Unverified"} />
-          <TicketInfo label="Ticket type" value="Booking record · no pass issued" />
+          <TicketInfo
+            label="Payment status"
+            value={cancelled ? "Review required" : verified ? "Succeeded" : pendingPayment ? "Pending verification" : ticket.paymentStatus === "failed" ? "Failed" : "Unverified"}
+          />
+          <TicketInfo label="Ticket type" value={verified ? "Signed digital boarding pass" : "Booking record · no pass issued"} />
         </div>
 
         <div className="mt-7 flex flex-col items-center justify-between gap-5 rounded-2xl bg-[#eef6f0] p-5 sm:flex-row">
@@ -189,13 +211,48 @@ function TicketCard({ copied, onCopy, ticket }: { copied: boolean; onCopy: () =>
             <p className="mt-1.5 font-mono text-xl font-black tracking-wider">{ticket.reference}</p>
             <button className="mt-2 text-xs font-black text-[#0b674f] underline decoration-emerald-300 underline-offset-4 print:hidden" onClick={onCopy} type="button">{copied ? "Copied!" : "Copy reference"}</button>
           </div>
-          <span className="max-w-40 text-center text-xs font-bold text-amber-800">No boarding QR<br />payment not verified</span>
+          {verified ? (
+            <div className="flex flex-col items-center gap-1.5">
+              <TicketQrCode
+                bookingId={ticket.id}
+                paymentStatus={ticket.paymentStatus}
+                reference={ticket.reference}
+                size={112}
+                status={ticket.rawStatus}
+              />
+              <span className="text-[11px] font-bold text-emerald-800">Scan at boarding</span>
+            </div>
+          ) : (
+            <span className="max-w-44 text-center text-xs font-bold text-amber-800">
+              {pendingPayment
+                ? "No boarding QR · payment verification pending"
+                : cancelled
+                  ? "No boarding QR · booking cancelled"
+                  : "No boarding QR · payment not verified"}
+            </span>
+          )}
         </div>
       </div>
 
       <div className="adaptive-card-actions border-t border-slate-100 bg-[#fbfcfa] px-5 py-4 sm:px-8 print:hidden">
-        <p className="text-sm font-semibold text-amber-900">This legacy booking record does not prove payment. It cannot be used to board.</p>
-        <a className="rounded-xl border border-emerald-900/15 bg-white px-4 py-2.5 text-sm font-black text-[#0b674f] hover:bg-emerald-50" href="/bookings">Back to My Trips</a>
+        {verified ? (
+          <>
+            <p className="text-sm font-semibold text-emerald-900">Your payment is verified. Present this signed QR code at boarding.</p>
+            <div className="flex items-center gap-2">
+              <button className="rounded-xl bg-[#0b674f] px-4 py-2.5 text-sm font-black text-white hover:bg-[#074d3c]" onClick={() => window.print()} type="button">Print ticket</button>
+              <a className="rounded-xl border border-emerald-900/15 bg-white px-4 py-2.5 text-sm font-black text-[#0b674f] hover:bg-emerald-50" href="/bookings">Back to My Trips</a>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="text-sm font-semibold text-amber-900">
+              {pendingPayment
+                ? "Payment verification is still pending. Refresh once your provider confirms payment."
+                : "This booking record does not prove payment. It cannot be used to board."}
+            </p>
+            <a className="rounded-xl border border-emerald-900/15 bg-white px-4 py-2.5 text-sm font-black text-[#0b674f] hover:bg-emerald-50" href="/bookings">Back to My Trips</a>
+          </>
+        )}
       </div>
     </section>
   );

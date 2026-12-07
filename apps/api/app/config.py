@@ -13,6 +13,13 @@ class Settings(BaseSettings):
     supabase_service_role_key: str = ""
     allowed_origins: str = "http://localhost:3000,http://localhost:8081"
     operator_access_key: str = ""
+    payment_webhook_secret: str = ""
+    qr_signing_secret: str = ""
+    otp_provider: str = "dev"
+    otp_webhook_url: str = ""
+    otp_webhook_secret: str = ""
+    telebirr_merchant_id: str = ""
+    telebirr_app_key: str = ""
 
     model_config = SettingsConfigDict(
         # Keep production credentials in .env. A git-ignored .env.local can safely
@@ -44,6 +51,23 @@ class Settings(BaseSettings):
             problems.append("SUPABASE_SERVICE_ROLE_KEY must be configured")
         if self.operator_access_key:
             problems.append("OPERATOR_ACCESS_KEY is a shared credential and must be unset in production")
+
+        def is_weak_secret(value: str) -> bool:
+            normalized = value.strip().lower()
+            return (
+                not normalized
+                or normalized.startswith("replace-")
+                or normalized.startswith("dev-")
+                or normalized in {"changeme", "secret", "test-secret"}
+                or len(value.strip()) < 16
+            )
+
+        if is_weak_secret(self.payment_webhook_secret):
+            problems.append("PAYMENT_WEBHOOK_SECRET must be a strong non-default secret in production")
+        if is_weak_secret(self.qr_signing_secret):
+            problems.append("QR_SIGNING_SECRET must be a strong non-default secret in production")
+        if self.otp_provider.strip().lower() == "dev":
+            problems.append("OTP_PROVIDER cannot be 'dev' in production")
 
         def is_secure_origin(origin: str) -> bool:
             parsed = urlparse(origin)

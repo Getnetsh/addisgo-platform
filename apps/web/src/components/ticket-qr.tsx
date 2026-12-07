@@ -1,32 +1,133 @@
 "use client";
 
+import type { PaymentStatus, SignedQrPayload } from "@addisgo/types";
 import QRCode from "qrcode";
 import { useEffect, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
 
-export function TicketQrCode({ reference, size = 96 }: { reference: string; size?: number }) {
+type TicketQrCodeProps = {
+  bookingId?: string;
+  reference: string;
+  status?: string;
+  paymentStatus?: PaymentStatus | string;
+  size?: number;
+};
+
+export function TicketQrCode({
+  bookingId,
+  reference,
+  status = "pending",
+  paymentStatus = "unverified",
+  size = 96,
+}: TicketQrCodeProps) {
   const [image, setImage] = useState("");
+  const [qrError, setQrError] = useState(false);
+
+  const normalizedStatus = status.toLowerCase();
+  const normalizedPayment = paymentStatus.toLowerCase();
+  const isVerifiedForBoarding =
+    Boolean(bookingId) &&
+    normalizedStatus === "confirmed" &&
+    normalizedPayment === "succeeded";
 
   useEffect(() => {
-    const ticketUrl = `${window.location.origin}/ticket?ref=${encodeURIComponent(reference)}`;
+    if (!isVerifiedForBoarding || !bookingId) {
+      setImage("");
+      setQrError(false);
+      return;
+    }
+
     let mounted = true;
+    const controller = new AbortController();
 
-    QRCode.toDataURL(ticketUrl, {
-      color: { dark: "#102a24", light: "#ffffff" },
-      errorCorrectionLevel: "M",
-      margin: 1,
-      width: Math.max(size * 3, 240),
-    }).then((url) => {
-      if (mounted) setImage(url);
-    }).catch(() => {
-      if (mounted) setImage("");
-    });
+    void (async () => {
+      try {
+        const { data: sessionData } = await createClient().auth.getSession();
+        if (!sessionData.session) {
+          if (mounted) setQrError(true);
+          return;
+        }
+        const apiBase = (process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000").replace(/\/api\/v1\/?$/, "");
+        const response = await fetch(`${apiBase}/api/v1/bookings/${encodeURIComponent(bookingId)}/qr`, {
+          headers: { Authorization: `Bearer ${sessionData.session.access_token}` },
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          if (mounted) setQrError(true);
+          return;
+        }
+        const payload = (await response.json()) as Partial<SignedQrPayload>;
+        if (!payload.qr_token) {
+          if (mounted) setQrError(true);
+          return;
+        }
+        const dataUrl = await QRCode.toDataURL(payload.qr_token, {
+          color: { dark: "#102a24", light: "#ffffff" },
+          errorCorrectionLevel: "M",
+          margin: 1,
+          width: Math.max(size * 3, 240),
+        });
+        if (mounted) {
+          setQrError(false);
+          setImage(dataUrl);
+        }
+      } catch {
+        if (mounted && !controller.signal.aborted) {
+          setImage("");
+          setQrError(true);
+        }
+      }
+    })();
 
-    return () => { mounted = false; };
-  }, [reference, size]);
+    return () => {
+      mounted = false;
+      controller.abort();
+    };
+  }, [bookingId, isVerifiedForBoarding, size]);
 
-  if (!image) {
-    return <div aria-label="Preparing ticket QR code" className="grid shrink-0 place-items-center rounded-xl border border-slate-200 bg-white text-[10px] font-black text-slate-400" style={{ height: size, width: size }}>…</div>;
+  if (!isVerifiedForBoarding) {
+    const noticeText =
+      normalizedStatus === "cancelled"
+        ? "No boarding QR · booking cancelled"
+        : normalizedPayment === "pending"
+          ? "No boarding QR · payment verification pending"
+          : normalizedPayment === "failed"
+            ? "No boarding QR · payment failed"
+            : "No boarding QR · payment unverified";
+    return (
+      <span className="max-w-44 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-center text-xs font-bold text-amber-800">
+        {noticeText}
+      </span>
+    );
   }
 
-  return <img alt={`Scannable ticket QR code for ${reference}`} className="shrink-0 rounded-xl border border-slate-200 bg-white p-1 shadow-sm" height={size} src={image} width={size} />;
+  if (qrError) {
+    return (
+      <span className="max-w-44 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-center text-xs font-bold text-amber-800">
+        Boarding QR unavailable · refresh to retry
+      </span>
+    );
+  }
+
+  if (!image) {
+    return (
+      <div
+        aria-label="Preparing signed ticket QR code"
+        className="grid shrink-0 place-items-center rounded-xl border border-slate-200 bg-white text-[10px] font-black text-slate-400"
+        style={{ height: size, width: size }}
+      >
+        …
+      </div>
+    );
+  }
+
+  return (
+    <img
+      alt={`Signed boarding QR code for ${reference}`}
+      className="shrink-0 rounded-xl border border-slate-200 bg-white p-1 shadow-sm"
+      height={size}
+      src={image}
+      width={size}
+    />
+  );
 }

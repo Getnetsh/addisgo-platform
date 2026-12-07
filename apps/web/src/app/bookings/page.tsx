@@ -1,5 +1,6 @@
 "use client";
 
+import type { PaymentStatus } from "@addisgo/types";
 import { useEffect, useMemo, useState } from "react";
 import { TicketQrCode } from "@/components/ticket-qr";
 import { createClient } from "@/lib/supabase/client";
@@ -14,6 +15,8 @@ type Booking = {
   seat: string;
   fare: number;
   status: BookingStatus;
+  rawStatus: string;
+  paymentStatus: PaymentStatus;
   paymentVerified: boolean;
   passengers?: number;
   createdAt?: string;
@@ -34,6 +37,9 @@ function toBooking(item: Record<string, unknown>): Booking | null {
   const reference = typeof item.booking_reference === "string" ? item.booking_reference : "";
   const id = typeof item.id === "string" ? item.id : "";
   if (!reference || !id) return null;
+  const rawStatus = typeof item.status === "string" ? item.status.toLowerCase() : "pending";
+  const paymentStatus = (typeof item.payment_status === "string" ? item.payment_status.toLowerCase() : "unverified") as PaymentStatus;
+  const paymentVerified = rawStatus === "confirmed" && paymentStatus === "succeeded";
   return {
     id,
     reference,
@@ -41,8 +47,10 @@ function toBooking(item: Record<string, unknown>): Booking | null {
     departure: departureAt ? new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(departureAt)) : "To be confirmed",
     seat: typeof item.seat_number === "string" ? item.seat_number : "—",
     fare: Number(item.total_amount ?? 0),
-    status: typeof item.status === "string" ? `${item.status.slice(0, 1).toUpperCase()}${item.status.slice(1)}` : "Confirmed",
-    paymentVerified: false,
+    status: `${rawStatus.slice(0, 1).toUpperCase()}${rawStatus.slice(1)}`,
+    rawStatus,
+    paymentStatus,
+    paymentVerified,
     passengers: 1,
     createdAt: typeof item.created_at === "string" ? item.created_at : undefined,
     travelDate: departureAt ? departureAt.slice(0, 10) : undefined,
@@ -248,8 +256,8 @@ function TripCard({ alertsEnabled, booking, rating, state, onCancel, onRate, onT
       <div className="grid gap-4 p-4 sm:p-5 lg:grid-cols-[1fr_auto]">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className={`rounded-full px-2.5 py-1 text-[11px] font-black ${cancelled ? "bg-rose-50 text-rose-700" : completed ? "bg-slate-100 text-slate-600" : "bg-emerald-100 text-emerald-800"}`}>
-              {cancelled ? "Cancelled" : completed ? "Completed" : booking.paymentVerified ? "Confirmed" : "Payment unverified"}
+            <span className={`rounded-full px-2.5 py-1 text-[11px] font-black ${cancelled ? "bg-rose-50 text-rose-700" : completed ? "bg-slate-100 text-slate-600" : booking.paymentVerified ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900"}`}>
+              {cancelled ? "Cancelled" : completed ? "Completed" : booking.paymentVerified ? "Confirmed" : booking.paymentStatus === "pending" ? "Payment pending" : booking.paymentStatus === "failed" ? "Payment failed" : "Payment unverified"}
             </span>
             <span className="text-xs font-bold tracking-wide text-slate-400">{booking.reference}</span>
           </div>
@@ -270,7 +278,13 @@ function TripCard({ alertsEnabled, booking, rating, state, onCancel, onRate, onT
           </div>
           {!completed && !cancelled && (
             <div className="mt-3 flex flex-wrap items-center gap-2 text-xs font-bold text-slate-600">
-              <span className="rounded-full bg-amber-50 px-2.5 py-1.5 text-amber-800">No boarding pass issued · payment unverified</span>
+              {booking.paymentVerified ? (
+                <span className="rounded-full bg-emerald-50 px-2.5 py-1.5 text-emerald-800">Verified boarding pass issued</span>
+              ) : (
+                <span className="rounded-full bg-amber-50 px-2.5 py-1.5 text-amber-800">
+                  {booking.paymentStatus === "pending" ? "No boarding pass issued · payment verification pending" : "No boarding pass issued · payment unverified"}
+                </span>
+              )}
               <span className="rounded-full bg-slate-100 px-2.5 py-1.5">Arrive 15 min early</span>
             </div>
           )}
@@ -278,8 +292,19 @@ function TripCard({ alertsEnabled, booking, rating, state, onCancel, onRate, onT
           {completed && <p className="mt-3 text-xs font-bold text-slate-500">{rating ? `Your rating: ${"★".repeat(rating)}${"☆".repeat(5 - rating)}` : "How was your journey?"}</p>}
         </div>
 
-        {!cancelled && !completed && !booking.paymentVerified && <div className="flex items-center border-t border-slate-100 pt-4 text-sm font-semibold text-amber-800 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">Booking record only. Contact support to review payment status.</div>}
-        {booking.paymentVerified && <div className="flex items-center gap-3 border-t border-slate-100 pt-4 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0"><TicketQr reference={booking.reference} /><div className="hidden text-xs text-slate-400 sm:block lg:hidden xl:block">Scan at<br />boarding</div></div>}
+        {!cancelled && !completed && !booking.paymentVerified && (
+          <div className="flex items-center border-t border-slate-100 pt-4 text-sm font-semibold text-amber-800 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">
+            {booking.paymentStatus === "pending"
+              ? "Payment verification pending. Boarding QR will unlock once payment succeeds."
+              : "Payment unverified. No boarding QR is issued until payment is confirmed."}
+          </div>
+        )}
+        {!cancelled && !completed && booking.paymentVerified && (
+          <div className="flex items-center gap-3 border-t border-slate-100 pt-4 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">
+            <TicketQr bookingId={booking.id} paymentStatus={booking.paymentStatus} reference={booking.reference} status={booking.rawStatus} />
+            <div className="hidden text-xs text-slate-400 sm:block lg:hidden xl:block">Scan at<br />boarding</div>
+          </div>
+        )}
       </div>
 
       <div className="adaptive-card-actions border-t border-slate-100 bg-[#fbfcfa] px-4 py-3 sm:px-5">
@@ -319,8 +344,8 @@ function formatBookingDate(value?: string) {
   return `${day} ${labels[month - 1]}`;
 }
 
-function TicketQr({ reference }: { reference: string }) {
-  return <TicketQrCode reference={reference} size={80} />;
+function TicketQr({ bookingId, paymentStatus, reference, status }: { bookingId: string; paymentStatus: PaymentStatus; reference: string; status: string }) {
+  return <TicketQrCode bookingId={bookingId} paymentStatus={paymentStatus} reference={reference} size={80} status={status} />;
 }
 
 function TrackingPanel({ booking, onClose }: { booking: Booking; onClose: () => void }) {
