@@ -4,6 +4,7 @@ const green = "#075C45";
 const darkGreen = "#043C2E";
 const gold = "#F0AF24";
 const ink = "#102D25";
+const muted = "#5D716A";
 
 export const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: darkGreen },
@@ -1415,7 +1416,11 @@ export const styles = StyleSheet.create({
   seatSelectionProgressValue: { color: green, fontSize: 10, fontWeight: "900" },
   seatSelectionProgressTrack: { backgroundColor: "#DCECE1", borderRadius: 4, height: 6, marginTop: 8, overflow: "hidden" },
   seatSelectionProgressFill: { backgroundColor: green, borderRadius: 4, height: "100%" },
-  seatGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 18 },
+  seatGrid: { flexDirection: "column", gap: 8, marginTop: 18 },
+  seatMapRow: { alignItems: "center", flexDirection: "row", gap: 2, justifyContent: "center" },
+  seatMapAisle: { width: "8%" },
+  seatMapEmpty: { width: "16%" },
+  seatMapMessage: { color: muted, fontSize: 12, lineHeight: 18, marginTop: 16, textAlign: "center" },
   seat: {
     alignItems: "center",
     backgroundColor: "white",
@@ -1756,7 +1761,27 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
+  trackingGpsBadgeStale: {
+    backgroundColor: "#FFF5E5",
+    borderColor: "#F2D199",
+  },
   trackingGpsText: { color: green, fontSize: 10, fontWeight: "900" },
+  trackingGpsTextStale: { color: "#8C5A00" },
+  rateLimitNotice: {
+    backgroundColor: "#FFF5E5",
+    borderColor: "#F2D199",
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  rateLimitNoticeText: {
+    color: "#8C5A00",
+    fontSize: 12,
+    fontWeight: "700",
+    lineHeight: 17,
+  },
   trackingEta: { alignItems: "flex-end", marginLeft: 8 },
   trackingEtaValue: { color: green, fontSize: 15, fontWeight: "900" },
   trackingEtaLabel: {

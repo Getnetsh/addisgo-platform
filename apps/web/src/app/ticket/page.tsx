@@ -1,10 +1,12 @@
 "use client";
 
+import type { PaymentStatus } from "@addisgo/types";
 import { FormEvent, useEffect, useState } from "react";
 import { TicketQrCode } from "@/components/ticket-qr";
 import { createClient } from "@/lib/supabase/client";
 
 type Ticket = {
+  id: string;
   reference: string;
   route: string;
   departure: string;
@@ -12,6 +14,9 @@ type Ticket = {
   fare: number;
   coach?: string;
   status: string;
+  rawStatus: string;
+  paymentStatus: PaymentStatus;
+  paymentVerified: boolean;
   passengers?: number;
   paymentMethod?: string;
 };
@@ -21,7 +26,6 @@ export default function TicketPage() {
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [searched, setSearched] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [shared, setShared] = useState(false);
 
   useEffect(() => {
     const reference = new URLSearchParams(window.location.search).get("ref") ?? localStorage.getItem("addisgo-last-ticket") ?? "";
@@ -40,14 +44,21 @@ export default function TicketPage() {
       const trip = match?.trips as Record<string, unknown> | null;
       const route = trip?.routes as Record<string, unknown> | null;
       const departureAt = typeof trip?.departure_at === "string" ? trip.departure_at : "";
+      const rawStatus = typeof match?.status === "string" ? match.status.toLowerCase() : "pending";
+      const paymentStatus = (typeof match?.payment_status === "string" ? match.payment_status.toLowerCase() : "unverified") as PaymentStatus;
+      const paymentVerified = rawStatus === "confirmed" && paymentStatus === "succeeded";
       setTicket(match ? {
+        id: String(match.id ?? ""),
         reference: String(match.booking_reference),
         route: `${route?.origin ?? "Addis Ababa"} → ${route?.destination ?? "Destination"}`,
         departure: departureAt ? new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(departureAt)) : "To be confirmed",
         seat: typeof match.seat_number === "string" ? match.seat_number : "—",
         fare: Number(match.total_amount ?? 0),
         coach: typeof trip?.coach_name === "string" ? trip.coach_name : undefined,
-        status: typeof match.status === "string" ? `${match.status.slice(0, 1).toUpperCase()}${match.status.slice(1)}` : "Confirmed",
+        status: `${rawStatus.slice(0, 1).toUpperCase()}${rawStatus.slice(1)}`,
+        rawStatus,
+        paymentStatus,
+        paymentVerified,
         passengers: 1,
       } : null);
     } catch {
@@ -71,73 +82,6 @@ export default function TicketPage() {
     window.setTimeout(() => setCopied(false), 1800);
   }
 
-  function downloadReceipt() {
-    if (!ticket) return;
-
-    const receipt = [
-      "ADDISGO DIGITAL RECEIPT",
-      "-----------------------",
-      `Reference: ${ticket.reference}`,
-      `Route: ${ticket.route}`,
-      `Departure: ${ticket.departure}`,
-      `Seat(s): ${ticket.seat}`,
-      `Passengers: ${getPassengerCount(ticket)}`,
-      `Coach: ${ticket.coach ?? "Assigned before departure"}`,
-      `Amount: ETB ${ticket.fare}`,
-      `Payment: ${ticket.paymentMethod ?? "Telebirr"}`,
-      `Status: ${ticket.status}`,
-      "-----------------------",
-      "Thank you for travelling with AddisGo.",
-    ].join("\n");
-
-    const url = URL.createObjectURL(new Blob([receipt], { type: "text/plain" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `AddisGo-${ticket.reference}.txt`;
-    link.click();
-    URL.revokeObjectURL(url);
-  }
-
-  function addToCalendar() {
-    if (!ticket) return;
-    const travelDate = new Date().toISOString().slice(0, 10);
-    const start = `${travelDate.replaceAll("-", "")}T${ticket.departure.replace(":", "")}00`;
-    const end = `${travelDate.replaceAll("-", "")}T235900`;
-    const ics = [
-      "BEGIN:VCALENDAR",
-      "VERSION:2.0",
-      "PRODID:-//AddisGo//Ticket//EN",
-      "BEGIN:VEVENT",
-      `UID:${ticket.reference}@addisgo`,
-      `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "")}`,
-      `DTSTART:${start}`,
-      `DTEND:${end}`,
-      `SUMMARY:AddisGo · ${ticket.route}`,
-      `DESCRIPTION:Booking ${ticket.reference}. Seat ${ticket.seat}. Keep your QR ticket ready for boarding.`,
-      "END:VEVENT",
-      "END:VCALENDAR",
-    ].join("\r\n");
-    const url = URL.createObjectURL(new Blob([ics], { type: "text/calendar" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `AddisGo-${ticket.reference}.ics`;
-    link.click();
-    URL.revokeObjectURL(url);
-  }
-
-  async function shareTicket() {
-    if (!ticket) return;
-    const url = `${window.location.origin}/ticket?ref=${encodeURIComponent(ticket.reference)}`;
-    try {
-      if (navigator.share) await navigator.share({ title: "AddisGo ticket", text: `${ticket.route} · ${ticket.reference}`, url });
-      else await navigator.clipboard.writeText(url);
-      setShared(true);
-      window.setTimeout(() => setShared(false), 1800);
-    } catch {
-      // Sharing can be dismissed by the rider without treating it as an error.
-    }
-  }
-
   return (
     <main className="rider-page min-h-screen bg-[#f2f6f2] text-[#102a24] print:bg-white" id="main-content" tabIndex={-1}>
       <header className="sticky top-0 z-30 border-b border-white/10 bg-[#073f33]/95 text-white shadow-lg backdrop-blur print:hidden">
@@ -159,8 +103,8 @@ export default function TicketPage() {
           <div>
             <div className="print:hidden">
               <p className="text-xs font-black tracking-[0.22em] text-[#df6b35]">TICKET CENTRE</p>
-              <h1 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">Your digital boarding pass</h1>
-              <p className="mt-2 max-w-xl text-sm leading-6 text-slate-500">Find your booking, show the QR-style pass at boarding, or save a receipt for your records.</p>
+              <h1 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">Your booking record</h1>
+              <p className="mt-2 max-w-xl text-sm leading-6 text-slate-500">Look up a booking record. A boarding pass is issued only after a payment provider verifies payment.</p>
 
               <form className="mt-6 flex max-w-2xl gap-2 rounded-2xl border border-emerald-950/10 bg-white p-2 shadow-sm" onSubmit={handleFind}>
                 <input
@@ -178,11 +122,6 @@ export default function TicketPage() {
               <TicketCard
                 copied={copied}
                 onCopy={copyReference}
-                onCalendar={addToCalendar}
-                onDownload={downloadReceipt}
-                onPrint={() => window.print()}
-                onShare={shareTicket}
-                shared={shared}
                 ticket={ticket}
               />
             ) : searched ? (
@@ -195,11 +134,11 @@ export default function TicketPage() {
           <aside className="space-y-4 print:hidden">
             <div className="rounded-[24px] bg-[#083f33] p-6 text-white shadow-xl">
               <span className="grid h-11 w-11 place-items-center rounded-2xl bg-white/10 text-xl">✓</span>
-              <h2 className="mt-5 text-xl font-black">Ready for boarding</h2>
+              <h2 className="mt-5 text-xl font-black">Payment verification required</h2>
               <ol className="mt-4 space-y-4 text-sm text-emerald-50/80">
-                <Step number="1" text="Keep this pass available on your phone." />
-                <Step number="2" text="Arrive at least 15 minutes before departure." />
-                <Step number="3" text="Show the ticket reference to the conductor." />
+                <Step number="1" text="This record does not confirm payment." />
+                <Step number="2" text="No boarding pass has been issued." />
+                <Step number="3" text="Contact support to review an existing booking." />
               </ol>
             </div>
             <a className="flex items-center justify-between rounded-[24px] border border-emerald-950/10 bg-white p-5 font-black text-[#0b674f] shadow-sm transition hover:-translate-y-0.5" href="/bookings">
@@ -213,9 +152,11 @@ export default function TicketPage() {
   );
 }
 
-function TicketCard({ copied, onCalendar, onCopy, onDownload, onPrint, onShare, shared, ticket }: { copied: boolean; onCalendar: () => void; onCopy: () => void; onDownload: () => void; onPrint: () => void; onShare: () => void; shared: boolean; ticket: Ticket }) {
+function TicketCard({ copied, onCopy, ticket }: { copied: boolean; onCopy: () => void; ticket: Ticket }) {
   const [origin, destination] = ticket.route.split(/\s*(?:→|to|-)\s*/).filter(Boolean);
-  const cancelled = ticket.status === "Cancelled";
+  const cancelled = ticket.rawStatus === "cancelled";
+  const verified = ticket.rawStatus === "confirmed" && ticket.paymentStatus === "succeeded";
+  const pendingPayment = !cancelled && !verified && ticket.paymentStatus === "pending";
 
   return (
     <section className="adaptive-card mt-7 rounded-[30px] border border-emerald-950/10 bg-white shadow-[0_22px_60px_rgba(8,63,51,0.14)] print:mt-0 print:border print:shadow-none">
@@ -223,10 +164,16 @@ function TicketCard({ copied, onCalendar, onCopy, onDownload, onPrint, onShare, 
         <div className="absolute -right-16 -top-24 h-60 w-60 rounded-full border-[34px] border-white/5" />
         <div className="relative flex items-start justify-between gap-4">
           <div>
-            <p className="text-[11px] font-black tracking-[0.22em] text-[#f7c844]">ADDISGO · DIGITAL TICKET</p>
-            <h2 className="mt-3 text-2xl font-black">Boarding pass</h2>
+            <p className="text-[11px] font-black tracking-[0.22em] text-[#f7c844]">
+              {verified ? "ADDISGO · VERIFIED BOARDING PASS" : "ADDISGO · BOOKING RECORD"}
+            </p>
+            <h2 className="mt-3 text-2xl font-black">
+              {verified ? "Ready to board" : cancelled ? "Booking cancelled" : pendingPayment ? "Payment verification pending" : "Payment unverified"}
+            </h2>
           </div>
-          <span className={`rounded-full px-3 py-1.5 text-xs font-black ${cancelled ? "bg-rose-100 text-rose-700" : "bg-emerald-100 text-emerald-800"}`}>{ticket.status}</span>
+          <span className={`rounded-full px-3 py-1.5 text-xs font-black ${cancelled ? "bg-rose-100 text-rose-700" : verified ? "bg-emerald-100 text-emerald-900" : "bg-amber-100 text-amber-900"}`}>
+            {cancelled ? ticket.status : verified ? "Confirmed" : pendingPayment ? "Payment pending" : "Payment unverified"}
+          </span>
         </div>
 
         <div className="relative mt-8 flex items-center gap-3 sm:gap-5">
@@ -247,11 +194,14 @@ function TicketCard({ copied, onCalendar, onCopy, onDownload, onPrint, onShare, 
           <TicketInfo label="Departure" value={ticket.departure} />
           <TicketInfo label="Seat(s)" value={ticket.seat} />
           <TicketInfo label="Passengers" value={String(getPassengerCount(ticket))} />
-          <TicketInfo label="Total paid" value={`ETB ${ticket.fare}`} />
+          <TicketInfo label={verified ? "Total paid" : "Amount on record"} value={`ETB ${ticket.fare}`} />
           <TicketInfo label="Coach" value={ticket.coach ?? "To be assigned"} />
           <TicketInfo label="Payment" value={ticket.paymentMethod ?? "Telebirr"} />
-          <TicketInfo label="Payment status" value={cancelled ? "Review required" : "Paid"} />
-          <TicketInfo label="Ticket type" value="Mobile e-ticket" />
+          <TicketInfo
+            label="Payment status"
+            value={cancelled ? "Review required" : verified ? "Succeeded" : pendingPayment ? "Pending verification" : ticket.paymentStatus === "failed" ? "Failed" : "Unverified"}
+          />
+          <TicketInfo label="Ticket type" value={verified ? "Signed digital boarding pass" : "Booking record · no pass issued"} />
         </div>
 
         <div className="mt-7 flex flex-col items-center justify-between gap-5 rounded-2xl bg-[#eef6f0] p-5 sm:flex-row">
@@ -260,16 +210,48 @@ function TicketCard({ copied, onCalendar, onCopy, onDownload, onPrint, onShare, 
             <p className="mt-1.5 font-mono text-xl font-black tracking-wider">{ticket.reference}</p>
             <button className="mt-2 text-xs font-black text-[#0b674f] underline decoration-emerald-300 underline-offset-4 print:hidden" onClick={onCopy} type="button">{copied ? "Copied!" : "Copy reference"}</button>
           </div>
-          <TicketCode reference={ticket.reference} />
+          {verified ? (
+            <div className="flex flex-col items-center gap-1.5">
+              <TicketQrCode
+                bookingId={ticket.id}
+                paymentStatus={ticket.paymentStatus}
+                reference={ticket.reference}
+                size={112}
+                status={ticket.rawStatus}
+              />
+              <span className="text-[11px] font-bold text-emerald-800">Scan at boarding</span>
+            </div>
+          ) : (
+            <span className="max-w-44 text-center text-xs font-bold text-amber-800">
+              {pendingPayment
+                ? "No boarding QR · payment verification pending"
+                : cancelled
+                  ? "No boarding QR · booking cancelled"
+                  : "No boarding QR · payment not verified"}
+            </span>
+          )}
         </div>
       </div>
 
       <div className="adaptive-card-actions border-t border-slate-100 bg-[#fbfcfa] px-5 py-4 sm:px-8 print:hidden">
-        <button className="rounded-xl bg-[#0b674f] px-4 py-2.5 text-sm font-black text-white hover:bg-[#074d3c]" onClick={onDownload} type="button">Download receipt</button>
-        <button className="rounded-xl border border-emerald-900/15 bg-white px-4 py-2.5 text-sm font-black text-[#0b674f] hover:bg-emerald-50" onClick={onPrint} type="button">Print ticket</button>
-        <button className="rounded-xl border border-emerald-900/15 bg-white px-4 py-2.5 text-sm font-black text-[#0b674f] hover:bg-emerald-50" onClick={onCalendar} type="button">Add to calendar</button>
-        <button className="rounded-xl border border-emerald-900/15 bg-white px-4 py-2.5 text-sm font-black text-[#0b674f] hover:bg-emerald-50" onClick={onShare} type="button">{shared ? "Link copied" : "Share ticket"}</button>
-        <a className="rounded-xl border border-emerald-900/15 bg-white px-4 py-2.5 text-sm font-black text-[#0b674f] hover:bg-emerald-50" href="/bookings">Back to My Trips</a>
+        {verified ? (
+          <>
+            <p className="text-sm font-semibold text-emerald-900">Your payment is verified. Present this signed QR code at boarding.</p>
+            <div className="flex items-center gap-2">
+              <button className="rounded-xl bg-[#0b674f] px-4 py-2.5 text-sm font-black text-white hover:bg-[#074d3c]" onClick={() => window.print()} type="button">Print ticket</button>
+              <a className="rounded-xl border border-emerald-900/15 bg-white px-4 py-2.5 text-sm font-black text-[#0b674f] hover:bg-emerald-50" href="/bookings">Back to My Trips</a>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="text-sm font-semibold text-amber-900">
+              {pendingPayment
+                ? "Payment verification is still pending. Refresh once your provider confirms payment."
+                : "This booking record does not prove payment. It cannot be used to board."}
+            </p>
+            <a className="rounded-xl border border-emerald-900/15 bg-white px-4 py-2.5 text-sm font-black text-[#0b674f] hover:bg-emerald-50" href="/bookings">Back to My Trips</a>
+          </>
+        )}
       </div>
     </section>
   );
@@ -281,10 +263,6 @@ function TicketStop({ align = "left", label, marker }: { align?: "left" | "right
 
 function TicketInfo({ label, value }: { label: string; value: string }) {
   return <div><p className="text-[10px] font-black tracking-[0.14em] text-slate-400">{label.toUpperCase()}</p><p className="mt-1.5 text-sm font-black text-slate-800 sm:text-base">{value}</p></div>;
-}
-
-function TicketCode({ reference }: { reference: string }) {
-  return <TicketQrCode reference={reference} size={96} />;
 }
 
 function Step({ number, text }: { number: string; text: string }) {

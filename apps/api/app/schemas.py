@@ -1,8 +1,9 @@
 from datetime import datetime
 from decimal import Decimal
 from typing import Literal
+from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class BookingCreate(BaseModel):
@@ -37,7 +38,7 @@ class OperatorRefundReview(BaseModel):
 class SupportRequestCreate(BaseModel):
     category: Literal["booking", "bus_delay", "lost_item", "accessibility", "other"]
     message: str = Field(min_length=8, max_length=1200)
-    booking_id: str | None = None
+    booking_id: UUID | None = None
 
 
 class OperatorSupportRequestUpdate(BaseModel):
@@ -95,6 +96,25 @@ class SeatHoldResponse(BaseModel):
     expires_at: datetime
 
 
+class TripSeatLayoutItem(BaseModel):
+    seat_number: str = Field(min_length=1, max_length=8)
+    row_number: int = Field(ge=1, le=100)
+    column_number: int = Field(ge=1, le=8)
+    category: Literal["standard", "accessible"] = "standard"
+    is_blocked: bool = False
+    blocked_reason: Literal["maintenance", "company", "accessibility", "other"] | None = None
+
+    @model_validator(mode="after")
+    def validate_block_reason(self) -> "TripSeatLayoutItem":
+        if self.is_blocked != (self.blocked_reason is not None):
+            raise ValueError("Blocked seats need a reason, and available seats must not have one.")
+        return self
+
+
+class OperatorTripSeatLayoutUpdate(BaseModel):
+    seats: list[TripSeatLayoutItem] = Field(min_length=1, max_length=100)
+
+
 class OperatorTripCreate(BaseModel):
     route_code: str = Field(min_length=2, max_length=32)
     service_type: Literal["city", "intercity"]
@@ -108,6 +128,13 @@ class OperatorTripCreate(BaseModel):
     arrival_at: datetime
     fare_etb: Decimal = Field(gt=0)
     capacity: int = Field(gt=0, le=100)
+    seats: list[TripSeatLayoutItem] | None = Field(default=None, min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def validate_capacity_matches_seat_layout(self) -> "OperatorTripCreate":
+        if self.seats is not None and len(self.seats) != self.capacity:
+            raise ValueError("Seat capacity must match the configured seat layout.")
+        return self
 
 
 class OperatorTripStatusUpdate(BaseModel):

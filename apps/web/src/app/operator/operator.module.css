@@ -1018,14 +1018,16 @@
 .seatControlTitle b { color: #173a2d; font-size: 12px; }
 .seatControlTitle small { margin-top: 2px; color: #7b8982; font-size: 9px; }
 .driverBadge { border-radius: 7px; padding: 5px 7px; background: #e3eee8; color: #446357; font-size: 8px; font-weight: 900; }
-.seatMap { display: grid; grid-template-columns: repeat(4, 32px); justify-content: center; gap: 7px 6px; max-height: 210px; margin: 15px 0; overflow-y: auto; }
+.seatMap { display: grid; grid-template-columns: repeat(5, 32px); justify-content: center; gap: 7px 6px; max-height: 210px; margin: 15px 0; overflow: auto; }
 .seatMap > span { display: grid; place-items: center; width: 32px; height: 28px; border: 1px solid #cbdcd3; border-radius: 8px 8px 5px 5px; background: #fff; color: #496459; font-size: 8px; font-weight: 900; }
 .seatMap > span[data-aisle="true"] { margin-left: 11px; }
 .seatMap > .seatOccupied { border-color: #087444; background: #087444; color: #fff; }
+.seatMap > .seatBlocked { border-color: #9aa6a0; background: #dce2de; color: #56635c; }
 .seatLegend { justify-content: center; gap: 15px; color: #66776f; font-size: 8px; font-weight: 700; }
 .seatLegend span { display: flex; align-items: center; gap: 5px; }
 .seatLegend i { width: 9px; height: 9px; border: 1px solid #bfcfc7; border-radius: 3px; background: #fff; }
 .seatLegend .occupiedLegend { border-color: #087444; background: #087444; }
+.seatLegend .blockedLegend { border-color: #9aa6a0; background: #dce2de; }
 .manifestList { min-width: 0; flex: 1; }
 .manifestSearch { display: flex; align-items: center; gap: 7px; height: 38px; border: 1px solid #dce7e1; border-radius: 10px; padding: 0 12px; background: #fff; color: #517065; }
 .manifestSearch input { width: 100%; border: 0; outline: 0; color: #244336; font: inherit; font-size: 10px; }
@@ -2223,5 +2225,169 @@
   .vehicleCard,
   .refundCard {
     border-radius: 12px;
+  }
+}
+
+.auditSection {
+  margin-top: 18px;
+  border: 1px solid var(--line);
+  border-radius: 19px;
+  padding: 22px;
+  background: #fff;
+  box-shadow: 0 9px 28px #163d2d08;
+  scroll-margin-top: 24px;
+}
+
+.auditHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 18px;
+}
+
+.auditHeader h2 {
+  margin: 4px 0 5px;
+  color: var(--ink);
+  font-size: 22px;
+  letter-spacing: -.6px;
+}
+
+.auditHeader p:last-child {
+  max-width: 620px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.auditRefresh {
+  min-height: 38px;
+  flex: 0 0 auto;
+  border: 1px solid #dce8e1;
+  border-radius: 11px;
+  padding: 0 13px;
+  background: #f7fbf8;
+  color: #0b684b;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.auditRefresh:disabled {
+  cursor: wait;
+  opacity: .65;
+}
+
+.auditTableWrap {
+  overflow-x: auto;
+  border: 1px solid #e8efeb;
+  border-radius: 13px;
+}
+
+.auditTable {
+  width: 100%;
+  min-width: 760px;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.auditTable th {
+  padding: 12px 13px;
+  background: #f6faf7;
+  color: #728178;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: .8px;
+}
+
+.auditTable td {
+  max-width: 300px;
+  border-top: 1px solid #edf2ef;
+  padding: 12px 13px;
+  color: #41544a;
+  font-size: 11px;
+  vertical-align: top;
+}
+
+.auditTable td:first-child {
+  min-width: 145px;
+  color: #718078;
+  white-space: nowrap;
+}
+
+.auditTable td strong {
+  color: #18362a;
+  font-size: 11px;
+  text-transform: capitalize;
+}
+
+.auditResource {
+  display: block;
+  color: #0b684b;
+  font-weight: 800;
+  text-transform: capitalize;
+}
+
+.auditTable code {
+  display: block;
+  margin-top: 3px;
+  color: #89978f;
+  font-size: 9px;
+}
+
+.auditDetail {
+  display: block;
+  margin: 0 0 3px;
+  color: #54665d;
+  text-transform: capitalize;
+}
+
+.auditDetail b {
+  color: #243d31;
+  font-weight: 800;
+}
+
+.auditMuted {
+  color: #9aa69f;
+}
+
+.auditState {
+  display: grid;
+  min-height: 105px;
+  align-content: center;
+  justify-items: center;
+  gap: 6px;
+  border: 1px dashed #dce9e1;
+  border-radius: 13px;
+  padding: 20px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.auditState strong {
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.auditState small {
+  color: #9a6a26;
+  font-size: 10px;
+}
+
+@media (max-width: 760px) {
+  .auditSection {
+    padding: 14px;
+  }
+
+  .auditHeader {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .auditRefresh {
+    align-self: flex-start;
   }
 }

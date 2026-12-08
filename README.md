@@ -166,7 +166,7 @@ cd D:\Project-bus\addisgo-platform
 npx supabase db push
 ```
 
-Current migrations include the initial schema, seat holds, rider notifications, boarding control, seat-hold expiry, and live-trip GPS coordinates.
+Current migrations include the initial schema, seat holds, rider notifications, boarding control, live-trip GPS coordinates, payment-gated boarding, and restricted direct trip access. The payment-state migration marks existing booking rows `unverified`; apply migrations before using the operator manifest, and do not board them until a trusted payment process verifies settlement. Rider clients get schedules and booking-owned tracking through the API; direct table access to trip rows is disabled.
 
 ## Preview schedules
 
@@ -206,4 +206,4 @@ Before public launch, complete these items:
 3. Deploy Supabase with production row-level security and storage policies.
 4. Add a production map provider and dedicated driver tracking workflow.
 5. Configure push notifications for boarding, delay, cancellation, and arrival events.
-6. Add monitoring, backups, audit logs, and operator-role management.
+6. Add monitoring, backups, audit logs, and operator-role management. A first append-only operator audit trail is available after applying `20261127000000_operator_audit_log.sql`; it records trip, service alert, boarding, support, refund-review, and inbox changes. Access still uses the shared operator key, so individual operator identity and transactional audit guarantees remain future work.

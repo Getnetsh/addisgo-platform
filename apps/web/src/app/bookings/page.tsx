@@ -1,5 +1,6 @@
 "use client";
 
+import type { PaymentStatus } from "@addisgo/types";
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
@@ -13,6 +14,9 @@ type Booking = {
   seat: string;
   fare: number;
   status: BookingStatus;
+  rawStatus: string;
+  paymentStatus: PaymentStatus;
+  paymentVerified: boolean;
   passengers?: number;
   createdAt?: string;
   travelDate?: string;
@@ -38,6 +42,9 @@ function toBooking(item: Record<string, unknown>): Booking | null {
   const reference = typeof item.booking_reference === "string" ? item.booking_reference : "";
   const id = typeof item.id === "string" ? item.id : "";
   if (!reference || !id) return null;
+  const rawStatus = typeof item.status === "string" ? item.status.toLowerCase() : "pending";
+  const paymentStatus = (typeof item.payment_status === "string" ? item.payment_status.toLowerCase() : "unverified") as PaymentStatus;
+  const paymentVerified = rawStatus === "confirmed" && paymentStatus === "succeeded";
   return {
     id,
     reference,
@@ -45,7 +52,10 @@ function toBooking(item: Record<string, unknown>): Booking | null {
     departure: departureAt ? new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(departureAt)) : "To be confirmed",
     seat: typeof item.seat_number === "string" ? item.seat_number : "—",
     fare: Number(item.total_amount ?? 0),
-    status: typeof item.status === "string" ? `${item.status.slice(0, 1).toUpperCase()}${item.status.slice(1)}` : "Confirmed",
+    status: `${rawStatus.slice(0, 1).toUpperCase()}${rawStatus.slice(1)}`,
+    rawStatus,
+    paymentStatus,
+    paymentVerified,
     passengers: 1,
     createdAt: typeof item.created_at === "string" ? item.created_at : undefined,
     travelDate: departureAt ? departureAt.slice(0, 10) : undefined,
@@ -315,13 +325,20 @@ function DemoTripCard({ booking }: { booking: Booking }) {
   return <MobileReceiptCard booking={booking} isDemo />;
 }
 
+function bookingPaymentLabel(booking: Booking) {
+  if (booking.paymentVerified) return "Paid";
+  if (booking.paymentStatus === "pending") return "Payment pending";
+  if (booking.paymentStatus === "failed") return "Payment failed";
+  return "Payment unverified";
+}
+
 function MobileUpcomingCard({ alertsEnabled, booking, onCancel, onTicket, onTrack, onToggleAlerts }: { alertsEnabled: boolean; booking: Booking; onCancel: () => void; onTicket: () => void; onTrack: () => void; onToggleAlerts: () => void }) {
   const countdown = departureCountdown(booking.departureAt);
 
   return (
     <article aria-label="Upcoming journey" className="mobile-upcoming-card">
       <div className="mobile-upcoming-topline">
-        <span className="mobile-upcoming-badge"><i /> <ReceiptIcon className="h-[13px] w-[13px]" name="qr" /> TICKET READY</span>
+        <span className="mobile-upcoming-badge"><i /> {booking.paymentVerified && <ReceiptIcon className="h-[13px] w-[13px]" name="qr" />} {booking.paymentVerified ? "TICKET READY" : bookingPaymentLabel(booking)}</span>
         <ReceiptIcon className="h-[23px] w-[23px] text-[#0b674f]" name="bus" />
       </div>
       <h2 className="mobile-upcoming-route">{booking.route}</h2>
@@ -339,7 +356,7 @@ function MobileUpcomingCard({ alertsEnabled, booking, onCancel, onTicket, onTrac
       </div>
       <div className="mobile-upcoming-actions">
         <button className="mobile-upcoming-track" onClick={onTrack} type="button"><ReceiptIcon className="h-[19px] w-[19px]" name="gps" />Track bus</button>
-        <a className="mobile-upcoming-ticket" href={`/ticket?ref=${encodeURIComponent(booking.reference)}`} onClick={onTicket}><ReceiptIcon className="h-[19px] w-[19px]" name="qr" />Ticket</a>
+        <a className="mobile-upcoming-ticket" href={`/ticket?ref=${encodeURIComponent(booking.reference)}`} onClick={onTicket}>{booking.paymentVerified && <ReceiptIcon className="h-[19px] w-[19px]" name="qr" />}{booking.paymentVerified ? "Ticket" : "Booking details"}</a>
       </div>
       <div className="mobile-upcoming-secondary">
         <button className="mobile-upcoming-alerts" onClick={onToggleAlerts} type="button"><ReceiptIcon className="h-[17px] w-[17px]" name="bell" />{alertsEnabled ? "Alerts on" : "Get alerts"}</button>
@@ -375,7 +392,7 @@ function MobileReceiptCard({
 }) {
   const cancelled = state === "cancelled" || booking.status === "Cancelled";
   const completed = state === "completed";
-  const statusText = isDemo ? "Preview · no charge" : cancelled ? "Cancelled" : completed ? "Completed" : booking.status === "Confirmed" ? "Paid" : booking.status;
+  const statusText = isDemo ? "Preview · no charge" : cancelled ? "Cancelled" : completed ? "Completed" : bookingPaymentLabel(booking);
   const railLabel = isDemo ? "PREVIEW" : cancelled ? "CANCELLED" : completed ? "COMPLETED" : "TRIP";
   const routeDate = formatReceiptDate(booking);
 
@@ -416,7 +433,7 @@ function MobileReceiptCard({
           </>
         ) : (
           <>
-            <a className="inline-flex items-center gap-1.5 rounded-[10px] bg-[#0b674f] px-[11px] py-[9px] text-[11px] font-black !text-white !no-underline" href={`/ticket?ref=${encodeURIComponent(booking.reference)}`} onClick={onTicket}><ReceiptIcon className="h-[18px] w-[18px] text-white" name="qr" />{completed ? "Receipt" : "Ticket"}</a>
+            <a className="inline-flex items-center gap-1.5 rounded-[10px] bg-[#0b674f] px-[11px] py-[9px] text-[11px] font-black !text-white !no-underline" href={`/ticket?ref=${encodeURIComponent(booking.reference)}`} onClick={onTicket}><ReceiptIcon className="h-[18px] w-[18px] text-white" name="qr" />{completed ? "Receipt" : cancelled || !booking.paymentVerified ? "Booking details" : "Ticket"}</a>
             <a className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#cbe4d3] bg-[#f1faf4] px-[11px] py-[9px] text-[11px] font-black !text-[#0b674f] !no-underline" href="/#routes"><ReceiptIcon className="h-[18px] w-[18px] text-[#0b674f]" name="repeat" />Rebook</a>
             {completed && <button className="inline-flex items-center justify-center gap-[5px] rounded-[10px] border border-[#f2d57c] bg-[#fff8e5] px-[11px] py-[9px] text-[10px] font-black text-[#9a6700]" onClick={onRate} type="button"><ReceiptIcon className="h-[18px] w-[18px] text-[#9a6700]" name="star" />{rating ? "Update rating" : "Rate trip"}</button>}
             {!completed && !cancelled && <button className="rounded-[10px] border border-[#cbe4d3] bg-white px-3 py-2 text-[10px] font-black text-[#0b674f]" onClick={onTrack} type="button">Track bus</button>}

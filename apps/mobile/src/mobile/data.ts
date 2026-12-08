@@ -72,21 +72,6 @@ export const longTrips: Trip[] = [
   },
 ];
 
-export const seats = [
-  "1A",
-  "1B",
-  "1C",
-  "1D",
-  "2A",
-  "2B",
-  "2C",
-  "2D",
-  "3A",
-  "3B",
-  "3C",
-  "3D",
-];
-export const occupiedSeats = new Set(["1B", "2C", "3A"]);
 export const cityStops = [
   "Megenagna",
   "Mexico Square",

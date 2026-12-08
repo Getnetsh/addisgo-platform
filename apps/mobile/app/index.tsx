@@ -20,11 +20,13 @@ import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
 import {
-  createBooking,
+  createBookingGroup,
   createSeatHold,
   createSupportRequest,
   clearReadNotifications,
   cancelBooking,
+  getPaymentIntentStatus,
+  getSignedTicketQr,
   isApiConfigured,
   loadBookingTracking,
   loadBookings,
@@ -32,12 +34,14 @@ import {
   loadRiderProfile,
   loadSavedJourneys,
   loadServiceAlerts,
+  loadTripSeatAvailability,
   loadSupportRequests,
   loadTrips,
   markNotificationRead,
+  RateLimitError,
   releaseSeatHold,
   refreshPhoneSession,
-  requestPhoneOtp,
+  requestOtp,
   requestRefundReview,
   submitTripFeedback,
   removeSavedJourney,
@@ -45,10 +49,11 @@ import {
   type SavedJourney,
   type ServiceAlert,
   type SupportRequest,
+  type TripSeatAvailability,
   updateRiderProfile,
   type RiderProfile,
   uploadRiderAvatar,
-  verifyPhoneOtp,
+  verifyOtp,
 } from "../src/mobile/api";
 
 import {
@@ -88,12 +93,16 @@ import {
   riderProfileKey,
   notificationsKey,
   notificationSettingsKey,
-  occupiedSeats,
   riderKey,
   savedPlacesKey,
-  seats,
   ticketsKey,
 } from "../src/mobile/data";
+import {
+  deleteRiderSession,
+  readRiderSession,
+  saveRiderSession,
+  type StoredRiderSession,
+} from "../src/mobile/session-storage";
 import { gold, green } from "../src/mobile/theme";
 import type {
   AppNotification,
@@ -183,8 +192,15 @@ const defaultSavedPlaces: SavedPlace[] = [
   { icon: "briefcase-outline", label: "Work", location: "Bole" },
   { icon: "heart-outline", label: "Favourite", location: "Mexico Square" },
 ];
-const demoOtp = process.env.EXPO_PUBLIC_DEMO_OTP === "true";
+const demoOtp = __DEV__ && process.env.EXPO_PUBLIC_DEMO_OTP === "true";
 const ticketChangeCutoffMinutes = 120;
+
+async function clearStoredRiderSession() {
+  await Promise.allSettled([
+    deleteRiderSession(),
+    AsyncStorage.removeItem(riderKey),
+  ]);
+}
 
 export default function Home() {
   const [service, setService] = useState<Service>("city");
@@ -193,9 +209,15 @@ export default function Home() {
   const [phone, setPhone] = useState("+251");
   const [otp, setOtp] = useState("");
   const [otpRequested, setOtpRequested] = useState(false);
+  const [otpSubmitting, setOtpSubmitting] = useState(false);
+  const [otpCooldownSeconds, setOtpCooldownSeconds] = useState(0);
+  const [otpStatusMessage, setOtpStatusMessage] = useState<string | null>(null);
   const [signInVisible, setSignInVisible] = useState(false);
   const [selectedTrip, setSelectedTrip] = useState<Trip | null>(null);
   const [selectedSeats, setSelectedSeats] = useState<string[]>([]);
+  const [seatAvailability, setSeatAvailability] = useState<TripSeatAvailability[]>([]);
+  const [seatMapLoading, setSeatMapLoading] = useState(false);
+  const [seatMapError, setSeatMapError] = useState("");
   const [seatHolds, setSeatHolds] = useState<
     Record<string, { token: string; expiresAt: string }>
   >({});
@@ -209,6 +231,7 @@ export default function Home() {
   const [showTravelCalendar, setShowTravelCalendar] = useState(false);
   const [passengers, setPassengers] = useState(1);
   const [paymentVisible, setPaymentVisible] = useState(false);
+  const [paymentSubmitting, setPaymentSubmitting] = useState(false);
   const [confirmedTicket, setConfirmedTicket] = useState<Ticket | null>(null);
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [tripReminders, setTripReminders] = useState<string[]>([]);
@@ -273,6 +296,7 @@ export default function Home() {
   const [comparisonTrips, setComparisonTrips] = useState<Trip[]>([]);
   const [accessibilitySettings, setAccessibilitySettings] = useState<AccessibilitySettings>(defaultAccessibilitySettings);
   const notifiedSeatHoldEvents = useRef(new Set<string>());
+  const bookingIdempotencyKey = useRef<string | null>(null);
   const sampleTrips = service === "city" ? cityTrips : longTrips;
   const apiTrips = remoteTrips.filter((trip) => trip.service === service);
   const trips = apiTrips.length ? apiTrips : sampleTrips;
@@ -454,6 +478,14 @@ export default function Home() {
   }, [accessToken, refreshTracking, trackingTicket?.bookingId]);
 
   useEffect(() => {
+    if (otpCooldownSeconds <= 0) return;
+    const timer = setInterval(() => {
+      setOtpCooldownSeconds((current) => (current > 1 ? current - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [otpCooldownSeconds]);
+
+  useEffect(() => {
     const timers = Object.entries(seatHolds).flatMap(([seat, hold]) => {
       const expiresAt = new Date(hold.expiresAt).getTime();
       const remainingMs = expiresAt - Date.now();
@@ -509,8 +541,24 @@ export default function Home() {
           recentSearchesKey,
           tripRemindersKey,
         ]);
-      if (storedTickets[1])
-        setTickets(JSON.parse(storedTickets[1]) as Ticket[]);
+      if (storedTickets[1]) {
+        const cachedTickets = JSON.parse(storedTickets[1]) as Ticket[];
+        const sanitizedTickets = cachedTickets.map((ticket) => {
+          const validOfflinePass =
+            !ticket.isDemo &&
+            ticket.status !== "cancelled" &&
+            ticket.bookingStatus === "confirmed" &&
+            ticket.paymentStatus === "succeeded" &&
+            Boolean(ticket.qrToken);
+          return {
+            ...ticket,
+            paymentVerified: validOfflinePass,
+            qrToken: validOfflinePass ? ticket.qrToken : undefined,
+          };
+        });
+        setTickets(sanitizedTickets);
+        await AsyncStorage.setItem(ticketsKey, JSON.stringify(sanitizedTickets));
+      }
       if (storedTripReminders[1]) {
         const savedReminders = JSON.parse(storedTripReminders[1]) as string[];
         if (Array.isArray(savedReminders)) setTripReminders(savedReminders);
@@ -523,37 +571,54 @@ export default function Home() {
           setNotifications(savedNotifications);
         }
       }
+      type StoredRiderMeta = { phone?: string; userId?: string; accessToken?: string; refreshToken?: string };
+      let rider: StoredRiderMeta | null = null;
       if (storedRider[1]) {
-        const rider = JSON.parse(storedRider[1]) as {
-          phone: string;
-        userId?: string;
-        accessToken?: string;
-        refreshToken?: string;
-        };
-        setPhone(rider.phone);
-        if (rider.refreshToken) {
-          try {
-            const session = await refreshPhoneSession(rider.refreshToken);
-            setAccessToken(session.accessToken);
-            setSignedIn(true);
-            await AsyncStorage.setItem(riderKey, JSON.stringify({
-              phone: rider.phone,
-              userId: session.userId,
-              accessToken: session.accessToken,
-              refreshToken: session.refreshToken,
-            }));
-            if (isApiConfigured()) void syncAccountData(session.accessToken);
-          } catch {
-            await AsyncStorage.removeItem(riderKey);
-            setAccessToken(null);
-            setSignedIn(false);
-          }
-        } else if (rider.accessToken) {
-          // Sessions saved by older app versions are refreshed at the next sign-in.
-          setAccessToken(rider.accessToken);
-          setSignedIn(true);
-          if (isApiConfigured()) void syncAccountData(rider.accessToken);
+        rider = JSON.parse(storedRider[1]) as StoredRiderMeta;
+        if (rider?.phone) setPhone(rider.phone);
+      }
+      let session: StoredRiderSession | null = null;
+      try {
+        session = await readRiderSession();
+      } catch {
+        // Do not restore credentials from unencrypted app storage on failure.
+      }
+      if (!session && rider?.userId && (rider.accessToken || rider.refreshToken)) {
+        try {
+          session = {
+            userId: rider.userId,
+            accessToken: rider.accessToken,
+            refreshToken: rider.refreshToken,
+          };
+          await saveRiderSession(session);
+        } catch {
+          session = null;
         }
+      }
+      if (rider) {
+        await AsyncStorage.setItem(riderKey, JSON.stringify({
+          phone: rider.phone,
+          userId: session?.userId ?? rider.userId,
+        }));
+      }
+      if (session?.refreshToken) {
+        try {
+          const refreshed = await refreshPhoneSession(session.refreshToken);
+          await saveRiderSession(refreshed);
+          if (rider) await AsyncStorage.setItem(riderKey, JSON.stringify({ phone: rider.phone, userId: refreshed.userId }));
+          setAccessToken(refreshed.accessToken);
+          setSignedIn(true);
+          if (isApiConfigured()) void syncAccountData(refreshed.accessToken);
+        } catch {
+          await clearStoredRiderSession();
+          setAccessToken(null);
+          setSignedIn(false);
+        }
+      } else if (session?.accessToken) {
+        // Older sessions without refresh tokens remain protected until they expire.
+        setAccessToken(session.accessToken);
+        setSignedIn(true);
+        if (isApiConfigured()) void syncAccountData(session.accessToken);
       }
       if (storedPlaces[1]) {
         const places = JSON.parse(storedPlaces[1]) as SavedPlace[];
@@ -631,7 +696,46 @@ export default function Home() {
         loadSavedJourneys(token),
         loadSupportRequests(token),
       ]);
-      if (bookingResult.status === "fulfilled") await saveTickets(bookingResult.value);
+      if (bookingResult.status === "fulfilled") {
+        const enrichedTickets = await Promise.all(
+          bookingResult.value.map(async (ticket) => {
+            const isConfirmedAndPaid =
+              ticket.status !== "cancelled" &&
+              ticket.bookingStatus === "confirmed" &&
+              ticket.paymentStatus === "succeeded";
+            if (!isConfirmedAndPaid || !ticket.bookingId) {
+              return {
+                ...ticket,
+                paymentVerified: false,
+                qrToken: undefined,
+              };
+            }
+            if (ticket.qrToken) {
+              return { ...ticket, paymentVerified: true };
+            }
+            try {
+              const qr = await getSignedTicketQr(ticket.bookingId, token);
+              const qrValid =
+                Boolean(qr.qr_token) &&
+                qr.status !== "cancelled" &&
+                (qr.payment_status === undefined || qr.payment_status === "succeeded");
+              return {
+                ...ticket,
+                paymentVerified: qrValid,
+                qrToken: qrValid ? qr.qr_token : undefined,
+                qrExpiresAt: qrValid ? (qr.expires_at ?? undefined) : undefined,
+              };
+            } catch {
+              return {
+                ...ticket,
+                paymentVerified: false,
+                qrToken: undefined,
+              };
+            }
+          }),
+        );
+        await saveTickets(enrichedTickets);
+      }
       if (notificationResult.status === "fulfilled") {
         setNotifications(notificationResult.value);
         await AsyncStorage.setItem(notificationsKey, JSON.stringify(notificationResult.value));
@@ -712,7 +816,7 @@ export default function Home() {
       if (sessionExpired) {
         setAccessToken(null);
         setSignedIn(false);
-        void AsyncStorage.removeItem(riderKey);
+        void clearStoredRiderSession();
         setSignInVisible(true);
       }
       Alert.alert(
@@ -797,7 +901,7 @@ export default function Home() {
   }
 
   async function signOut() {
-    await AsyncStorage.removeItem(riderKey);
+    await clearStoredRiderSession();
     setAccessToken(null);
     setSignedIn(false);
   }
@@ -1138,8 +1242,24 @@ export default function Home() {
     void clearSeatHold();
     setSelectedTrip(trip);
     setSelectedSeats([]);
+    void loadSeatMap(trip);
     if (!signedIn) setSignInVisible(true);
     else setTab("Bookings");
+  }
+
+  async function loadSeatMap(trip: Trip) {
+    setSeatMapLoading(true);
+    setSeatMapError("");
+    setSeatAvailability([]);
+    try {
+      const isRemoteTrip = remoteTrips.some((item) => item.id === trip.id);
+      if (!isRemoteTrip || !isApiConfigured()) throw new Error("Live seat selection is available when this departure is connected.");
+      setSeatAvailability(await loadTripSeatAvailability(trip.id));
+    } catch (error) {
+      setSeatMapError(error instanceof Error ? error.message : "Seat availability could not be loaded.");
+    } finally {
+      setSeatMapLoading(false);
+    }
   }
 
   function rebookTicket(ticket: Ticket) {
@@ -1217,6 +1337,7 @@ export default function Home() {
     setPassengers(Math.max(1, seat.split(",").length));
     setSelectedTrip(trip);
     setSelectedSeats([]);
+    void loadSeatMap(trip);
     setTab("Bookings");
   }
 
@@ -1295,7 +1416,7 @@ export default function Home() {
     const holdsToRelease = Object.values(seatHolds);
     setSeatHolds({});
     if (holdsToRelease.length && accessToken && isApiConfigured()) {
-      await Promise.all(
+      await Promise.allSettled(
         holdsToRelease.map((hold) =>
           releaseSeatHold({ accessToken, holdToken: hold.token }),
         ),
@@ -1305,6 +1426,10 @@ export default function Home() {
 
   async function selectSeat(seat: string) {
     if (!selectedTrip || holdingSeat) return;
+    if (seatAvailability.find((item) => item.seat_number === seat)?.status !== "available") {
+      Alert.alert("Seat unavailable", "Choose a seat marked available on this departure.");
+      return;
+    }
     if (hasDeparturePassed(selectedTrip)) {
       Alert.alert(
         "Departure time passed",
@@ -1322,6 +1447,7 @@ export default function Home() {
         });
       }
       setSelectedSeats((current) => current.filter((item) => item !== seat));
+      void loadSeatMap(selectedTrip);
       return;
     }
     if (selectedSeats.length >= passengers) {
@@ -1361,63 +1487,124 @@ export default function Home() {
         "Seat unavailable",
         error instanceof Error ? error.message : "Please choose another seat.",
       );
+      void loadSeatMap(selectedTrip);
     } finally {
       setHoldingSeat(false);
     }
   }
   async function signIn() {
+    if (otpCooldownSeconds > 0 || otpSubmitting) return;
     if (!/^\+\d{8,15}$/.test(phone)) {
-      Alert.alert("Enter a valid number", "Include your country code, for example +2519XXXXXXXX.");
+      Alert.alert(
+        am ? "ትክክለኛ ስልክ ቁጥር ያስገቡ" : "Enter a valid number",
+        am ? "የአገር ኮድን ያካትቱ፣ ለምሳሌ +2519XXXXXXXX።" : "Include your country code, for example +2519XXXXXXXX.",
+      );
       return;
     }
+    setOtpStatusMessage(null);
+    setOtpSubmitting(true);
     try {
       if (!otpRequested) {
-        await requestPhoneOtp(phone);
+        if (__DEV__ && demoOtp && !isApiConfigured()) {
+          setOtpRequested(true);
+          Alert.alert(
+            "Verification code ready",
+            "For this local preview, enter 1234. No SMS is sent.",
+          );
+          return;
+        }
+        const response = await requestOtp(phone);
         setOtpRequested(true);
         Alert.alert(
-          "Verification code ready",
-          demoOtp
-            ? "For this local preview, enter 1234. No SMS is sent."
-            : "Enter the verification code sent to your phone.",
+          am ? "የማረጋገጫ ኮድ ተልኳል" : "Verification code ready",
+          response.message ??
+            (__DEV__ && demoOtp
+              ? "For this local preview, enter 1234. No SMS is sent."
+              : am
+                ? "ወደ ስልክዎ የተላከውን የማረጋገጫ ኮድ ያስገቡ።"
+                : "Enter the verification code sent to your phone."),
         );
         return;
       }
-      if (!(demoOtp ? /^\d{4}$/.test(otp) : /^\d{4,6}$/.test(otp))) {
-        Alert.alert("Enter your code", demoOtp ? "Enter the 4 digit preview code." : "Enter the 4 to 6 digit verification code.");
+      const codePattern = __DEV__ && demoOtp ? /^\d{4}$/ : /^\d{4,6}$/;
+      if (!codePattern.test(otp)) {
+        Alert.alert(
+          am ? "ኮድዎን ያስገቡ" : "Enter your code",
+          __DEV__ && demoOtp
+            ? "Enter the 4 digit preview code."
+            : am
+              ? "ከ4 እስከ 6 አሃዝ ያለውን የማረጋገጫ ኮድ ያስገቡ።"
+              : "Enter the 4 to 6 digit verification code.",
+        );
         return;
       }
-      const session = await verifyPhoneOtp(phone, otp);
+      const session = await verifyOtp(phone, otp);
+      await saveRiderSession(session);
+      await AsyncStorage.setItem(riderKey, JSON.stringify({ phone, userId: session.userId })).catch(() => undefined);
       setAccessToken(session.accessToken);
-      await AsyncStorage.setItem(riderKey, JSON.stringify({
-        phone,
-        userId: session.userId,
-        accessToken: session.accessToken,
-        refreshToken: session.refreshToken,
-      }));
       setSignedIn(true);
       setOtp("");
       setOtpRequested(false);
+      setOtpCooldownSeconds(0);
+      setOtpStatusMessage(null);
       setSignInVisible(false);
       setTab("Bookings");
       // Login must not wait for optional account data while a local API starts.
       void syncAccountData(session.accessToken);
     } catch (error) {
-      Alert.alert("Sign-in unavailable", error instanceof Error ? error.message : "Please try again.");
+      if (error instanceof RateLimitError) {
+        const waitSeconds = error.retryAfterSeconds ?? 60;
+        setOtpCooldownSeconds(waitSeconds);
+        setOtpStatusMessage(error.message);
+        Alert.alert(
+          am ? "በጣም ብዙ ሙከራዎች" : "Too many attempts",
+          am
+            ? `እባክዎ ከ${waitSeconds} ሰከንድ በኋላ እንደገና ይሞክሩ።`
+            : `${error.message} Please wait ${waitSeconds}s before trying again.`,
+        );
+        return;
+      }
+      const message = error instanceof Error ? error.message : "Please try again.";
+      setOtpStatusMessage(message);
+      Alert.alert(am ? "መግባት አልተቻለም" : "Sign-in unavailable", message);
+    } finally {
+      setOtpSubmitting(false);
     }
   }
   function pay() {
     if (selectedTrip && hasDeparturePassed(selectedTrip)) {
       Alert.alert(
-        "Departure time passed",
-        "Choose Tomorrow in Journey details before continuing to payment.",
+        am ? "የመነሻ ሰዓት አልፏል" : "Departure time passed",
+        am
+          ? "ወደ ክፍያ ከመቀጠልዎ በፊት በጉዞ ዝርዝር ውስጥ ነገን ይምረጡ።"
+          : "Choose Tomorrow in Journey details before continuing to payment.",
       );
       return;
     }
     if (selectedSeats.length !== passengers) {
       Alert.alert(
-        "Choose seats",
-        `Please select ${passengers} seat${passengers === 1 ? "" : "s"} before continuing.`,
+        am ? "መቀመጫ ይምረጡ" : "Choose seats",
+        am
+          ? `ከመቀጠልዎ በፊት ${passengers} መቀመጫ ይምረጡ።`
+          : `Please select ${passengers} seat${passengers === 1 ? "" : "s"} before continuing.`,
       );
+      return;
+    }
+    if (!isApiConfigured()) {
+      if (!__DEV__) {
+        Alert.alert(
+          "Online booking unavailable",
+          "Secure payment confirmation is not connected yet. No ticket can be issued.",
+        );
+        void clearSeatHold();
+        return;
+      }
+      bookingIdempotencyKey.current = null;
+      setPaymentVisible(true);
+      return;
+    }
+    if (!signedIn || !accessToken) {
+      setSignInVisible(true);
       return;
     }
     const isRemoteTrip = remoteTrips.some(
@@ -1425,72 +1612,165 @@ export default function Home() {
     );
     if (
       isRemoteTrip &&
-      accessToken &&
-      isApiConfigured() &&
       selectedSeats.some((seat) => !seatHolds[seat])
     ) {
       Alert.alert(
-        "Seats are not held",
-        "Wait for every selected seat to be held before continuing to payment.",
+        am ? "መቀመጫዎች አልተያዙም" : "Seats are not held",
+        am
+          ? "ወደ ክፍያ ከመቀጠልዎ በፊት የተመረጡት መቀመጫዎች እስኪያዙ ይጠብቁ።"
+          : "Wait for every selected seat to be held before continuing to payment.",
       );
       return;
     }
+    bookingIdempotencyKey.current = `bg-${selectedTrip?.id ?? "trip"}-${selectedSeats.join("-")}-${Date.now()}`;
     setPaymentVisible(true);
   }
-  async function confirmPayment() {
-    if (!selectedTrip || !selectedSeats.length) return;
-    let reference = `AG-${Date.now().toString().slice(-6)}`;
-    const isRemoteTrip = remoteTrips.some(
-      (trip) => trip.id === selectedTrip.id,
-    );
-    if (accessToken && isRemoteTrip && isApiConfigured()) {
-      try {
-        const bookings = await Promise.all(
-          selectedSeats.map((seat) =>
-            createBooking({
-              accessToken,
-              tripId: selectedTrip.id,
-              seatNumber: seat,
-              phone,
-              holdToken: seatHolds[seat]?.token,
-            }),
-          ),
-        );
-        reference = bookings[0].reference;
-      } catch (error) {
-        void syncAccountData(accessToken);
+  async function confirmPayment(paymentMethod: string) {
+    if (!selectedTrip || !selectedSeats.length || paymentSubmitting) return;
+    if (!isApiConfigured()) {
+      if (!__DEV__) {
+        await clearSeatHold().catch(() => undefined);
         Alert.alert(
-          "Booking not confirmed",
-          error instanceof Error
-            ? error.message
-            : "Please choose your seat again and retry.",
+          "Online booking unavailable",
+          "Secure payment confirmation is not connected yet. No ticket has been issued.",
         );
         setPaymentVisible(false);
-        setSeatHolds({});
-        setSelectedSeats([]);
         return;
       }
+      await clearSeatHold().catch(() => undefined);
+      const ticket: Ticket = {
+        ...selectedTrip,
+        departureAt: departureTimestampForTicket(selectedTrip),
+        seat: selectedSeats.join(", "),
+        reference: `DEMO-${Date.now().toString().slice(-6)}`,
+        paidAt: "Demo preview",
+        isDemo: true,
+        paymentVerified: false,
+      };
+      await saveTickets([ticket, ...tickets]);
+      addNotification({
+        title: "Demo booking preview",
+        message: "No payment was taken. This preview is not valid for boarding.",
+        tone: "info",
+      });
+      setSeatHolds({});
+      setPaymentVisible(false);
+      setSelectedSeats([]);
+      setSelectedTrip(null);
+      setConfirmedTicket(ticket);
+      return;
     }
-    const ticket: Ticket = {
-      ...selectedTrip,
-      departureAt: departureTimestampForTicket(selectedTrip),
-      seat: selectedSeats.join(", "),
-      reference,
-      paidAt: new Date().toLocaleDateString(),
-    };
-    await saveTickets([ticket, ...tickets]);
-    addNotification({
-      title: "Booking confirmed",
-      message: `${ticket.route} · Seat ${ticket.seat}. Your travel pass is ready.`,
-      tone: "success",
-    });
-    setSeatHolds({});
-    setPaymentVisible(false);
-    setSelectedSeats([]);
-    setSelectedTrip(null);
-    setConfirmedTicket(ticket);
-    if (accessToken && isRemoteTrip && isApiConfigured()) {
-      void syncAccountData(accessToken);
+
+    if (!accessToken) {
+      setPaymentVisible(false);
+      setSignInVisible(true);
+      return;
+    }
+
+    setPaymentSubmitting(true);
+    try {
+      const idempotencyKey =
+        bookingIdempotencyKey.current ??
+        `bg-${selectedTrip.id}-${selectedSeats.join("-")}-${Date.now()}`;
+      bookingIdempotencyKey.current = idempotencyKey;
+
+      const group = await createBookingGroup({
+        accessToken,
+        tripId: selectedTrip.id,
+        passengers: selectedSeats.map((seat) => ({
+          seat_number: seat,
+          hold_token: seatHolds[seat]?.token,
+        })),
+        paymentMethod: paymentMethod.toLowerCase(),
+        idempotencyKey,
+      });
+
+      const intent = await getPaymentIntentStatus(group.payment_intent_id, accessToken);
+      const paymentStatus = intent.payment_status ?? intent.status ?? group.payment_status;
+
+      if (paymentStatus !== "succeeded") {
+        const isPending = paymentStatus === "pending" || paymentStatus === "processing";
+        Alert.alert(
+          am ? "ክፍያ አልተጠናቀቀም" : "Payment not completed",
+          intent.failure_reason ??
+            (isPending
+              ? am
+                ? "ክፍያዎ በመጠባበቅ ላይ ነው። ክፍያው ሲጠናቀቅ የመሳፈሪያ ትኬትዎ በMy Trips ውስጥ ይታያል።"
+                : "Your payment is still pending. Once payment succeeds, your boarding pass will appear in My Trips."
+              : am
+                ? "ክፍያው ስላልተሳካ የመሳፈሪያ ትኬት አልተሰጠም።"
+                : "Payment did not succeed, so no boarding pass was issued."),
+        );
+        setPaymentVisible(false);
+        void syncAccountData(accessToken);
+        return;
+      }
+
+      const issuedTickets: Ticket[] = await Promise.all(
+        group.bookings.map(async (item) => {
+          const isConfirmed = item.status === "confirmed";
+          let qrToken: string | undefined;
+          let qrExpiresAt: string | undefined;
+          if (isConfirmed) {
+            try {
+              const qr = await getSignedTicketQr(item.id, accessToken);
+              if (
+                qr.qr_token &&
+                qr.status !== "cancelled" &&
+                (qr.payment_status === undefined || qr.payment_status === "succeeded")
+              ) {
+                qrToken = qr.qr_token;
+                qrExpiresAt = qr.expires_at ?? undefined;
+              }
+            } catch {
+              qrToken = undefined;
+            }
+          }
+          const paymentVerified = isConfirmed && Boolean(qrToken);
+          return {
+            ...selectedTrip,
+            bookingId: item.id,
+            bookingGroupId: group.id,
+            paymentIntentId: group.payment_intent_id,
+            departureAt: departureTimestampForTicket(selectedTrip),
+            fare: `ETB ${item.total_amount}`,
+            seat: item.seat_number,
+            reference: item.booking_reference,
+            paidAt: new Date().toLocaleDateString(),
+            status: item.status === "cancelled" ? "cancelled" : "active",
+            bookingStatus: item.status,
+            paymentStatus: "succeeded",
+            paymentVerified,
+            qrToken,
+            qrExpiresAt,
+            boardingStatus: item.boarding_status ?? "not_checked_in",
+          };
+        }),
+      );
+
+      await saveTickets([...issuedTickets, ...tickets]);
+      addNotification({
+        title: am ? "ቦታ ማስያዝ ተረጋግጧል" : "Booking confirmed",
+        message: am
+          ? `ለ${selectedSeats.join(", ")} መቀመጫ ክፍያዎ ተረጋግጧል።`
+          : `Payment confirmed for seat${selectedSeats.length > 1 ? "s" : ""} ${selectedSeats.join(", ")}.`,
+        tone: "success",
+        bookingId: issuedTickets[0]?.bookingId,
+        tripId: selectedTrip.id,
+      });
+      bookingIdempotencyKey.current = null;
+      setSeatHolds({});
+      setPaymentVisible(false);
+      setSelectedSeats([]);
+      setSelectedTrip(null);
+      setConfirmedTicket(issuedTickets[0] ?? null);
+    } catch (error) {
+      Alert.alert(
+        am ? "ቦታ ማስያዝ አልተቻለም" : "Booking failed",
+        error instanceof Error ? error.message : "Could not complete your booking. Please try again.",
+      );
+    } finally {
+      setPaymentSubmitting(false);
     }
   }
 
@@ -1996,6 +2276,9 @@ export default function Home() {
         offset,
       };
     });
+    const seatRows = new Map<number, TripSeatAvailability[]>();
+    for (const seat of seatAvailability) seatRows.set(seat.row_number, [...(seatRows.get(seat.row_number) ?? []), seat]);
+    const seatMapColumnCount = Math.max(5, ...seatAvailability.map((seat) => seat.column_number));
     return (
       <View style={styles.screenPadding}>
         <Text style={styles.screenTitle}>Choose your seat</Text>
@@ -2119,7 +2402,8 @@ export default function Home() {
           <View style={styles.legend}>
             <Legend color={green} label="Selected" />
             <Legend color="#FFFFFF" label="Available" />
-            <Legend color="#D6DED9" label="Taken" />
+            <Legend color="#D6DED9" label="Booked or held" />
+            <Legend color="#ADB8B1" label="Unavailable" />
           </View>
           <View style={styles.seatSelectionProgress}>
             <View style={styles.seatSelectionProgressCopy}>
@@ -2137,36 +2421,36 @@ export default function Home() {
               />
             </View>
           </View>
-          <View style={styles.seatGrid}>
-            {seats.map((seat, index) => (
-              <Pressable
-                key={seat}
-                disabled={occupiedSeats.has(seat) || holdingSeat || departurePassed}
-                onPress={() => void selectSeat(seat)}
-                style={[
-                  styles.seat,
-                  index % 4 === 2 && styles.aisleSpace,
-                  occupiedSeats.has(seat) && styles.seatTaken,
-                  departurePassed && styles.seatTimeUnavailable,
-                  accessibilitySettings.prioritySeating &&
-                    seat.startsWith("1") &&
-                    !occupiedSeats.has(seat) &&
-                    styles.seatPriority,
-                  selectedSeats.includes(seat) && styles.seatSelected,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.seatText,
-                    occupiedSeats.has(seat) && styles.seatTextTaken,
-                    selectedSeats.includes(seat) && styles.seatTextSelected,
-                  ]}
-                >
-                  {seat}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
+          {seatMapLoading ? <ActivityIndicator color={green} /> : seatMapError ? <Text style={styles.seatMapMessage}>{seatMapError}</Text> : seatAvailability.length ? <View style={styles.seatGrid}>
+            {[...seatRows.entries()].sort(([first], [second]) => first - second).map(([rowNumber, rowSeats]) => {
+              const seatsByColumn = new Map(rowSeats.map((seat) => [seat.column_number, seat]));
+              return <View key={rowNumber} style={styles.seatMapRow}>
+                {Array.from({ length: seatMapColumnCount }, (_, index) => {
+                  const column = index + 1;
+                  const seat = seatsByColumn.get(column);
+                  if (!seat) return <View key={`empty-${rowNumber}-${column}`} style={column === 3 ? styles.seatMapAisle : styles.seatMapEmpty} />;
+                  const unavailable = seat.status !== "available";
+                  const selected = selectedSeats.includes(seat.seat_number);
+                  const seatStatus = seat.status === "booked" ? "booked" : seat.status === "held" ? "temporarily held" : seat.status === "unavailable" ? "reserved" : selected ? "selected" : "available";
+                  return <Pressable
+                    accessibilityLabel={`Seat ${seat.seat_number}, ${seatStatus}${seat.category === "accessible" ? ", accessible seat" : ""}`}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: unavailable || holdingSeat || departurePassed, selected }}
+                    disabled={unavailable || holdingSeat || departurePassed}
+                    key={seat.seat_number}
+                    onPress={() => void selectSeat(seat.seat_number)}
+                    style={[
+                      styles.seat,
+                      unavailable && styles.seatTaken,
+                      (accessibilitySettings.prioritySeating && seat.row_number === 1 || seat.category === "accessible") && !unavailable && styles.seatPriority,
+                      selected && styles.seatSelected,
+                      { width: seatMapColumnCount > 6 ? "10%" : "16%" },
+                    ]}
+                  ><Text style={[styles.seatText, unavailable && styles.seatTextTaken, selected && styles.seatTextSelected]}>{seat.seat_number}</Text></Pressable>;
+                })}
+              </View>;
+            })}
+          </View> : <Text style={styles.seatMapMessage}>A seat map is not available for this departure yet.</Text>}
         </View>
         {!!selectedSeats.length && (
           <Text style={styles.seatHoldText}>
@@ -3112,10 +3396,15 @@ export default function Home() {
           setSignInVisible(false);
           setOtp("");
           setOtpRequested(false);
+          setOtpStatusMessage(null);
         }}
         onSubmit={signIn}
         otpRequested={otpRequested}
         demoOtp={demoOtp}
+        cooldownSeconds={otpCooldownSeconds}
+        statusMessage={otpStatusMessage}
+        submitting={otpSubmitting}
+        language={language}
       />
       <NotificationCenter
         visible={notificationsVisible}
@@ -3130,8 +3419,13 @@ export default function Home() {
         seat={selectedSeats.join(", ") || null}
         totalFare={selectedTrip ? bookingTotalFare(selectedTrip) : null}
         passengers={passengers}
-        onClose={() => setPaymentVisible(false)}
-        onConfirm={confirmPayment}
+        onClose={() => {
+          if (!paymentSubmitting) setPaymentVisible(false);
+        }}
+        onConfirm={(method) => void confirmPayment(method)}
+        isLiveCheckout={isApiConfigured()}
+        submitting={paymentSubmitting}
+        language={language}
       />
       <BookingConfirmedModal
         ticket={confirmedTicket}

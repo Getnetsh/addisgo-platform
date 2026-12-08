@@ -2,7 +2,17 @@ const apiUrl = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "");
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL?.replace(/\/$/, "");
 const supabasePublishableKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
-import type { AppNotification, LiveTripTracking, Ticket } from "./types";
+import type {
+  AppNotification,
+  BookingGroup,
+  BookingGroupPassengerInput,
+  LiveTripTracking,
+  OtpRequestResponse,
+  PaymentIntent,
+  PaymentIntentStatus,
+  SignedQrResponse,
+  Ticket,
+} from "./types";
 
 type ApiTrip = {
   id: string;
@@ -14,6 +24,7 @@ type ApiTrip = {
   journey_status?: LiveTripTracking["journeyStatus"];
   eta_minutes?: number | null;
   live_location_label?: string | null;
+  available_seats?: number;
   route?: {
     id?: string;
     service_type?: string;
@@ -22,6 +33,14 @@ type ApiTrip = {
     origin?: { name?: string; city?: string };
     destination?: { name?: string; city?: string };
   };
+};
+
+export type TripSeatAvailability = {
+  seat_number: string;
+  row_number: number;
+  column_number: number;
+  category: "standard" | "accessible";
+  status: "available" | "booked" | "held" | "unavailable";
 };
 
 export type RemoteTrip = {
@@ -78,10 +97,14 @@ export type RiderProfile = {
 
 type ApiBooking = {
   id: string;
+  booking_group_id?: string | null;
+  payment_intent_id?: string | null;
   booking_reference: string;
   seat_number: string;
   total_amount: number;
-  status: "confirmed" | "cancelled";
+  status: "pending" | "confirmed" | "cancelled";
+  payment_status?: PaymentIntentStatus;
+  qr_token?: string | null;
   boarding_status?: "not_checked_in" | "checked_in" | "boarded" | "no_show";
   checked_in_at?: string | null;
   boarded_at?: string | null;
@@ -112,6 +135,7 @@ type ApiTracking = {
     eta_minutes?: number | null;
     progress_percent?: number | null;
     tracking_updated_at?: string | null;
+    is_stale?: boolean;
   };
 };
 
@@ -135,6 +159,39 @@ function requireApiUrl(): string {
 function requireSupabase(): { url: string; key: string } {
   if (!supabaseUrl || !supabasePublishableKey) throw new Error("Supabase sign-in is not configured.");
   return { url: supabaseUrl, key: supabasePublishableKey };
+}
+
+export class RateLimitError extends Error {
+  status = 429;
+  retryAfterSeconds?: number;
+
+  constructor(message: string, retryAfterSeconds?: number) {
+    super(message);
+    this.name = "RateLimitError";
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
+function v1Url(path: string): string {
+  const base = requireApiUrl().replace(/\/api\/v1$/, "");
+  return `${base}/api/v1${path.startsWith("/") ? path : `/${path}`}`;
+}
+
+function parseRetryAfterSeconds(response: Response, body: Record<string, unknown>): number | undefined {
+  const bodyRetry = body.retry_after_seconds ?? body.retry_after;
+  if (typeof bodyRetry === "number" && Number.isFinite(bodyRetry) && bodyRetry > 0) {
+    return Math.ceil(bodyRetry);
+  }
+  const header = response.headers.get("Retry-After");
+  if (!header) return undefined;
+  const numeric = Number(header);
+  if (Number.isFinite(numeric) && numeric > 0) return Math.ceil(numeric);
+  const dateMs = Date.parse(header);
+  if (Number.isFinite(dateMs)) {
+    const diffSeconds = Math.ceil((dateMs - Date.now()) / 1000);
+    return diffSeconds > 0 ? diffSeconds : undefined;
+  }
+  return undefined;
 }
 
 async function errorMessage(response: Response, fallback: string): Promise<string> {
@@ -186,12 +243,18 @@ export async function loadTrips(): Promise<RemoteTrip[]> {
       departureAt: trip.departure_at,
       duration: duration(trip.departure_at, trip.arrival_at),
       arrivalAt: trip.arrival_at,
-      seats: trip.capacity,
+      seats: trip.available_seats ?? trip.capacity,
       from: origin,
       to: destination,
       service: route.service_type === "city" ? "city" : "long",
     };
   });
+}
+
+export async function loadTripSeatAvailability(tripId: string): Promise<TripSeatAvailability[]> {
+  const response = await fetch(`${requireApiUrl()}/trips/${encodeURIComponent(tripId)}/seats`);
+  if (!response.ok) throw new Error(await errorMessage(response, "Seat availability could not be loaded."));
+  return response.json();
 }
 
 export async function loadServiceAlerts(): Promise<ServiceAlert[]> {
@@ -272,6 +335,77 @@ export async function removeSavedJourney(accessToken: string, savedJourneyId: st
   if (!response.ok) throw new Error(await errorMessage(response, "This saved journey could not be removed."));
 }
 
+export async function requestOtp(phone: string): Promise<OtpRequestResponse> {
+  const response = await fetch(v1Url("/auth/otp/request"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ phone }),
+  });
+  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  if (response.status === 429) {
+    const retryAfterSeconds = parseRetryAfterSeconds(response, body);
+    const msg =
+      typeof body.message === "string"
+        ? body.message
+        : typeof body.detail === "string"
+          ? body.detail
+          : "Too many verification requests. Please wait before trying again.";
+    throw new RateLimitError(msg, retryAfterSeconds);
+  }
+  if (!response.ok) {
+    const msg =
+      (typeof body.detail === "string" && body.detail) ||
+      (typeof body.msg === "string" && body.msg) ||
+      (typeof body.message === "string" && body.message) ||
+      "Could not send the verification code.";
+    throw new Error(msg);
+  }
+  return body as OtpRequestResponse;
+}
+
+export async function verifyOtp(phone: string, code: string): Promise<PhoneSession> {
+  const response = await fetch(v1Url("/auth/otp/verify"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ phone, code }),
+  });
+  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  if (response.status === 429) {
+    const retryAfterSeconds = parseRetryAfterSeconds(response, body);
+    const msg =
+      typeof body.message === "string"
+        ? body.message
+        : typeof body.detail === "string"
+          ? body.detail
+          : "Too many verification attempts. Please wait before trying again.";
+    throw new RateLimitError(msg, retryAfterSeconds);
+  }
+  const userObj = (body.user as Record<string, unknown> | undefined) ?? undefined;
+  const userId =
+    (typeof userObj?.id === "string" && userObj.id) ||
+    (typeof body.user_id === "string" && body.user_id) ||
+    (typeof body.userId === "string" && body.userId) ||
+    "";
+  const accessToken =
+    (typeof body.access_token === "string" && body.access_token) ||
+    (typeof body.accessToken === "string" && body.accessToken) ||
+    "";
+  const refreshToken =
+    (typeof body.refresh_token === "string" && body.refresh_token) ||
+    (typeof body.refreshToken === "string" && body.refreshToken) ||
+    "";
+
+  if (!response.ok || !accessToken || !refreshToken || !userId) {
+    const msg =
+      (typeof body.detail === "string" && body.detail) ||
+      (typeof body.msg === "string" && body.msg) ||
+      (typeof body.message === "string" && body.message) ||
+      "The verification code is not valid.";
+    throw new Error(msg);
+  }
+  return { userId, accessToken, refreshToken };
+}
+
 export async function requestPhoneOtp(phone: string): Promise<void> {
   const { url, key } = requireSupabase();
   const response = await fetch(`${url}/auth/v1/otp`, {
@@ -318,33 +452,6 @@ export async function refreshPhoneSession(refreshToken: string): Promise<PhoneSe
   return { userId: body.user.id, accessToken: body.access_token, refreshToken: body.refresh_token };
 }
 
-export async function createBooking(input: {
-  accessToken: string;
-  tripId: string;
-  seatNumber: string;
-  phone: string;
-  holdToken?: string;
-}): Promise<{ reference: string; total_amount: number }> {
-  const response = await fetch(`${requireApiUrl()}/bookings`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${input.accessToken}`,
-    },
-    body: JSON.stringify({
-      trip_id: input.tripId,
-      seat_number: input.seatNumber,
-      passenger_name: "SholGo Rider",
-      passenger_phone: input.phone,
-      hold_token: input.holdToken,
-    }),
-  });
-  if (!response.ok) {
-    throw new Error(await errorMessage(response, "Booking is unavailable."));
-  }
-  return response.json();
-}
-
 export async function loadBookings(accessToken: string): Promise<Ticket[]> {
   const response = await fetch(`${requireApiUrl()}/bookings/me`, {
     headers: authorizedHeaders(accessToken),
@@ -361,6 +468,8 @@ export async function loadBookings(accessToken: string): Promise<Ticket[]> {
     return {
       id: trip?.id ?? booking.id,
       bookingId: booking.id,
+      bookingGroupId: booking.booking_group_id ?? undefined,
+      paymentIntentId: booking.payment_intent_id ?? undefined,
       route: `${origin} → ${destination}`,
       operator: route.operator_name ?? trip?.coach_name ?? "SholGo operator",
       fare: `ETB ${booking.total_amount}`,
@@ -376,6 +485,13 @@ export async function loadBookings(accessToken: string): Promise<Ticket[]> {
       seat: booking.seat_number,
       paidAt: new Date(booking.created_at).toLocaleDateString(),
       status: booking.status === "cancelled" ? "cancelled" : "active",
+      bookingStatus: booking.status,
+      paymentStatus: booking.payment_status,
+      paymentVerified: booking.status === "confirmed" && booking.payment_status === "succeeded",
+      qrToken:
+        booking.status === "confirmed" && booking.payment_status === "succeeded"
+          ? (booking.qr_token ?? undefined)
+          : undefined,
       boardingStatus: booking.boarding_status ?? "not_checked_in",
       checkedInAt: booking.checked_in_at ?? undefined,
       boardedAt: booking.boarded_at ?? undefined,
@@ -408,7 +524,60 @@ export async function loadBookingTracking(
     boardingStatus: record.boarding_status ?? "not_checked_in",
     checkedInAt: record.checked_in_at ?? null,
     boardedAt: record.boarded_at ?? null,
+    isStale: record.trip?.is_stale,
   };
+}
+
+export async function createBookingGroup(input: {
+  accessToken: string;
+  tripId: string;
+  passengers: BookingGroupPassengerInput[];
+  paymentMethod?: string;
+  idempotencyKey: string;
+}): Promise<BookingGroup> {
+  const response = await fetch(v1Url("/booking-groups"), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Idempotency-Key": input.idempotencyKey,
+      ...authorizedHeaders(input.accessToken),
+    },
+    body: JSON.stringify({
+      trip_id: input.tripId,
+      passengers: input.passengers,
+      payment_method: input.paymentMethod ?? "telebirr",
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(await errorMessage(response, "Could not create your booking."));
+  }
+  return response.json();
+}
+
+export async function getPaymentIntentStatus(
+  intentId: string,
+  accessToken?: string,
+): Promise<PaymentIntent> {
+  const response = await fetch(v1Url(`/payments/intents/${encodeURIComponent(intentId)}`), {
+    headers: accessToken ? authorizedHeaders(accessToken) : undefined,
+  });
+  if (!response.ok) {
+    throw new Error(await errorMessage(response, "Payment status could not be verified."));
+  }
+  return response.json();
+}
+
+export async function getSignedTicketQr(
+  bookingId: string,
+  accessToken?: string,
+): Promise<SignedQrResponse> {
+  const response = await fetch(v1Url(`/bookings/${encodeURIComponent(bookingId)}/qr`), {
+    headers: accessToken ? authorizedHeaders(accessToken) : undefined,
+  });
+  if (!response.ok) {
+    throw new Error(await errorMessage(response, "Boarding pass QR could not be issued."));
+  }
+  return response.json();
 }
 
 export async function cancelBooking(

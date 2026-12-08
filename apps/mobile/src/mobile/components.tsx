@@ -415,16 +415,16 @@ export function ReceiptCard({
             color="white"
             size={24}
           />
-          <Text style={styles.receiptRailLabel}>{cancelled ? "CANCELLED" : completed ? "COMPLETED" : "TRIP"}</Text>
+          <Text style={styles.receiptRailLabel}>{cancelled ? "CANCELLED" : ticket.isDemo ? "DEMO" : completed ? "COMPLETED" : ticket.paymentVerified ? "TRIP" : "RECORD"}</Text>
           <Text style={styles.receiptRailDate}>{ticket.paidAt}</Text>
         </View>
         <View style={styles.receiptInfo}>
           <View style={styles.receiptTopline}>
-            <Text style={styles.receiptLabel}>SHOLGO RECEIPT</Text>
+            <Text style={styles.receiptLabel}>{ticket.isDemo ? "DEMO PREVIEW" : ticket.paymentVerified ? "SHOLGO RECEIPT" : "UNVERIFIED RECORD"}</Text>
             <View style={[styles.receiptStatusPill, cancelled && styles.receiptStatusPillCancelled]}>
               <View style={[styles.receiptStatusDot, cancelled && styles.receiptStatusDotCancelled]} />
               <Text style={[styles.receiptStatusText, cancelled && styles.receiptStatusTextCancelled]}>
-                {cancelled ? "Cancelled" : completed ? "Completed" : "Paid"}
+              {cancelled ? "Cancelled" : ticket.isDemo ? "Preview" : completed ? "Completed" : ticket.paymentVerified ? "Paid" : "Unverified"}
               </Text>
             </View>
           </View>
@@ -443,10 +443,10 @@ export function ReceiptCard({
       </View>
       <View style={styles.receiptActions}>
         <Pressable onPress={onPress} style={styles.receiptTicketAction}>
-          <MaterialCommunityIcons name="qrcode-scan" color="white" size={18} />
-          <Text style={styles.receiptTicketActionText}>{completed ? "Receipt" : "Ticket"}</Text>
+          <MaterialCommunityIcons name={ticket.paymentVerified ? "qrcode-scan" : "information-outline"} color="white" size={18} />
+          <Text style={styles.receiptTicketActionText}>{completed ? "Receipt" : ticket.paymentVerified ? "Ticket" : "Record"}</Text>
         </Pressable>
-        {onRebook && (
+        {onRebook && !ticket.isDemo && (
           <Pressable onPress={onRebook} style={styles.receiptRebookAction}>
             <MaterialCommunityIcons name="repeat" color={green} size={18} />
             <Text style={styles.receiptRebookActionText}>Rebook</Text>
@@ -488,7 +488,9 @@ export function UpcomingTripCard({
 }) {
   const countdown = departureCountdown(ticket.departureAt);
   const boarding = ticket.boardingStatus ?? "not_checked_in";
-  const boardingCopy = boarding === "boarded"
+  const boardingCopy = ticket.isDemo || !ticket.paymentVerified
+    ? { icon: "information-outline", label: ticket.isDemo ? "DEMO ONLY" : "UNVERIFIED" }
+    : boarding === "boarded"
     ? { icon: "bus-check", label: "ON BOARD" }
     : boarding === "checked_in"
       ? { icon: "check-decagram", label: "CHECKED IN" }
@@ -555,16 +557,23 @@ export function UpcomingTripCard({
         </View>
       </View>
       <View style={styles.upcomingTripActions}>
-        <Pressable onPress={onTrackBus} style={styles.trackBusAction}>
-          <MaterialCommunityIcons name="crosshairs-gps" color="white" size={19} />
-          <Text style={styles.upcomingTripActionText}>Track bus</Text>
-        </Pressable>
+        {ticket.isDemo || !ticket.paymentVerified ? (
+          <View style={styles.trackBusAction}>
+            <MaterialCommunityIcons name="information-outline" color="white" size={19} />
+            <Text style={styles.upcomingTripActionText}>{ticket.isDemo ? "Preview only" : "Record only"}</Text>
+          </View>
+        ) : (
+          <Pressable onPress={onTrackBus} style={styles.trackBusAction}>
+            <MaterialCommunityIcons name="crosshairs-gps" color="white" size={19} />
+            <Text style={styles.upcomingTripActionText}>Track bus</Text>
+          </Pressable>
+        )}
         <Pressable onPress={onOpenTicket} style={styles.openTicketAction}>
-          <MaterialCommunityIcons name="qrcode-scan" color={green} size={19} />
-          <Text style={styles.openTicketActionText}>Ticket</Text>
+          <MaterialCommunityIcons name={ticket.isDemo || !ticket.paymentVerified ? "information-outline" : "qrcode-scan"} color={green} size={19} />
+          <Text style={styles.openTicketActionText}>{ticket.isDemo ? "Preview" : ticket.paymentVerified ? "Ticket" : "Record"}</Text>
         </Pressable>
       </View>
-      <View style={styles.upcomingTripSecondaryActions}>
+      {ticket.isDemo || !ticket.paymentVerified ? null : <View style={styles.upcomingTripSecondaryActions}>
         <Pressable onPress={onSetReminder} style={styles.reminderTripAction}>
           <MaterialCommunityIcons
             name={reminderSet ? "bell-check" : "bell-outline"}
@@ -583,7 +592,7 @@ export function UpcomingTripCard({
           <MaterialCommunityIcons name="close-circle-outline" color="#B44A3D" size={17} />
           <Text style={styles.cancelTripActionText}>Cancel trip</Text>
         </Pressable>
-      </View>
+      </View>}
       <Text style={[styles.tripChangePolicy, !changeAllowed && styles.tripChangePolicyLocked]}>
         {changeWindowDetail}
       </Text>
@@ -625,9 +634,15 @@ export function TripTrackingModal({
     });
   const hasLiveCoordinates = tracking?.latitude !== null && tracking?.latitude !== undefined
     && tracking?.longitude !== null && tracking?.longitude !== undefined;
-  const liveLocationIsStale = tracking?.updatedAt
-    ? Date.now() - new Date(tracking.updatedAt).getTime() > 10 * 60 * 1000
-    : false;
+  const tripEnded = tracking?.journeyStatus === "arrived" || tracking?.journeyStatus === "cancelled";
+  const gpsAgeMs = tracking?.updatedAt
+    ? Date.now() - new Date(tracking.updatedAt).getTime()
+    : Number.POSITIVE_INFINITY;
+  const liveLocationIsStale =
+    Boolean(tracking?.isStale) ||
+    tripEnded ||
+    !Number.isFinite(gpsAgeMs) ||
+    gpsAgeMs > 120_000;
   const riderBoardingStatus = tracking?.boardingStatus ?? ticket?.boardingStatus ?? "not_checked_in";
   const riderBoardingCopy = riderBoardingStatus === "boarded"
     ? { icon: "bus-check", label: "You are on board", tone: "success" }
@@ -635,7 +650,7 @@ export function TripTrackingModal({
       ? { icon: "check-decagram", label: "You are checked in", tone: "success" }
       : riderBoardingStatus === "no_show"
         ? { icon: "clock-alert-outline", label: "Boarding was missed", tone: "warning" }
-        : { icon: "qrcode-scan", label: "QR ticket ready for boarding", tone: "neutral" };
+        : { icon: "qrcode-scan", label: ticket?.paymentVerified ? "QR ticket ready for boarding" : "Boarding pass unavailable", tone: "neutral" };
 
   return (
     <Modal
@@ -649,7 +664,9 @@ export function TripTrackingModal({
           <View style={styles.trackingHandle} />
           <View style={styles.trackingModalHeader}>
             <View>
-              <Text style={styles.receiptLabel}>LIVE JOURNEY</Text>
+              <Text style={styles.receiptLabel}>
+                {liveLocationIsStale ? "TRIP TRACKING · STALE" : "LIVE JOURNEY"}
+              </Text>
               <Text style={styles.trackingModalTitle}>Track your bus</Text>
             </View>
             <View style={styles.trackingHeaderActions}>
@@ -675,10 +692,16 @@ export function TripTrackingModal({
                   : error
                     ? error
                     : tracking?.locationLabel
-                      ? `Bus currently near ${tracking.locationLabel}.`
-                      : tracking?.latitude !== null && tracking?.latitude !== undefined
-                        ? "Live GPS position received from your operator."
-                      : "Live location will appear when the operator starts the journey."}
+                      ? liveLocationIsStale
+                        ? `Last known location near ${tracking.locationLabel} (stale).`
+                        : `Bus currently near ${tracking.locationLabel}.`
+                      : hasLiveCoordinates
+                        ? liveLocationIsStale
+                          ? tripEnded
+                            ? "Trip has ended; last recorded GPS position is shown."
+                            : "Last known GPS position is stale (over 2 min old)."
+                          : "Live GPS position received from your operator."
+                        : "Live location will appear when the operator starts the journey."}
               </Text>
             </View>
             <View style={styles.trackingEta}>
@@ -692,13 +715,23 @@ export function TripTrackingModal({
             <Text style={[styles.trackingBoardingText, riderBoardingCopy.tone === "warning" && styles.trackingBoardingTextWarning]}>{riderBoardingCopy.label}</Text>
           </View>
           {hasLiveCoordinates ? (
-            <View style={styles.trackingGpsBadge}>
-              <MaterialCommunityIcons color={green} name="crosshairs-gps" size={15} />
-              <Text style={styles.trackingGpsText}>{liveLocationIsStale ? "Last GPS update is over 10 min old" : "Live GPS shared by operator"}</Text>
+            <View style={[styles.trackingGpsBadge, liveLocationIsStale && styles.trackingGpsBadgeStale]}>
+              <MaterialCommunityIcons
+                color={liveLocationIsStale ? "#8C5A00" : green}
+                name={liveLocationIsStale ? "clock-alert-outline" : "crosshairs-gps"}
+                size={15}
+              />
+              <Text style={[styles.trackingGpsText, liveLocationIsStale && styles.trackingGpsTextStale]}>
+                {tripEnded
+                  ? "Stale GPS · trip ended"
+                  : liveLocationIsStale
+                    ? "Stale GPS · last update over 2 min ago"
+                    : "Live GPS shared by operator"}
+              </Text>
             </View>
           ) : null}
           <View style={styles.liveMapCard}>
-            <Text style={styles.liveMapLabel}>LIVE ROUTE</Text>
+            <Text style={styles.liveMapLabel}>{liveLocationIsStale ? "LAST KNOWN ROUTE" : "LIVE ROUTE"}</Text>
             <Svg width="100%" height="112" viewBox="0 0 320 112">
               <Path
                 d="M26 81 C72 23, 136 107, 190 49 S267 42, 296 28"
@@ -715,7 +748,7 @@ export function TripTrackingModal({
               <Text numberOfLines={1} style={styles.liveMapPlace}>
                 {from}
               </Text>
-              <Text style={styles.liveMapOnRoute}>Bus now</Text>
+              <Text style={styles.liveMapOnRoute}>{liveLocationIsStale ? "Last known" : "Bus now"}</Text>
               <Text numberOfLines={1} style={styles.liveMapPlace}>
                 {to}
               </Text>
@@ -935,6 +968,10 @@ export function SignInModal({
   onSubmit,
   otpRequested,
   demoOtp,
+  cooldownSeconds = 0,
+  statusMessage,
+  submitting = false,
+  language = "en",
 }: {
   visible: boolean;
   phone: string;
@@ -945,7 +982,14 @@ export function SignInModal({
   onSubmit: () => void;
   otpRequested: boolean;
   demoOtp: boolean;
+  cooldownSeconds?: number;
+  statusMessage?: string | null;
+  submitting?: boolean;
+  language?: "en" | "am";
 }) {
+  const am = language === "am";
+  const isDevDemo = __DEV__ && demoOtp;
+  const isDisabled = submitting || cooldownSeconds > 0;
   return (
     <Modal
       transparent
@@ -955,12 +999,25 @@ export function SignInModal({
     >
       <View style={styles.modalBackdrop}>
         <View style={styles.modalCard}>
-          <Text style={styles.modalTitle}>Sign in to SholGo</Text>
+          <Text style={styles.modalTitle}>{am ? "ወደ SholGo ይግቡ" : "Sign in to SholGo"}</Text>
           <Text style={styles.modalDetail}>
-            {otpRequested && demoOtp
+            {otpRequested && isDevDemo
               ? "For this local preview, enter 1234. No SMS will be sent."
-              : "Enter your mobile number and verification code to continue."}
+              : am
+                ? "ለመቀጠል የሞባይል ቁጥርዎን እና የማረጋገጫ ኮድዎን ያስገቡ።"
+                : "Enter your mobile number and verification code to continue."}
           </Text>
+          {cooldownSeconds > 0 || statusMessage ? (
+            <View style={styles.rateLimitNotice}>
+              <Text style={styles.rateLimitNoticeText}>
+                {cooldownSeconds > 0
+                  ? am
+                    ? `በጣም ብዙ ሙከራዎች። እባክዎ ከ${cooldownSeconds} ሰከንድ በኋላ እንደገና ይሞክሩ።`
+                    : `Too many attempts. Please wait ${cooldownSeconds}s before trying again.`
+                  : statusMessage}
+              </Text>
+            </View>
+          ) : null}
           <TextInput
             value={phone}
             onChangeText={setPhone}
@@ -973,19 +1030,37 @@ export function SignInModal({
               value={otp}
               onChangeText={setOtp}
               keyboardType="number-pad"
-              maxLength={demoOtp ? 4 : 6}
+              maxLength={isDevDemo ? 4 : 6}
               secureTextEntry
               style={styles.phoneInput}
-              placeholder="Verification code"
+              placeholder={am ? "የማረጋገጫ ኮድ" : "Verification code"}
             />
           ) : null}
-          <Pressable onPress={onSubmit} style={styles.continueButton}>
+          <Pressable
+            disabled={isDisabled}
+            onPress={onSubmit}
+            style={[styles.continueButton, isDisabled && styles.continueButtonDisabled]}
+          >
             <Text style={styles.continueButtonText}>
-              {otpRequested ? "Verify and sign in" : "Send verification code"}
+              {cooldownSeconds > 0
+                ? am
+                  ? `ከ${cooldownSeconds}ሰ በኋላ ይሞክሩ`
+                  : `Try again in ${cooldownSeconds}s`
+                : submitting
+                  ? am
+                    ? "በማረጋገጥ ላይ..."
+                    : "Please wait..."
+                  : otpRequested
+                    ? am
+                      ? "አረጋግጥና ግባ"
+                      : "Verify and sign in"
+                    : am
+                      ? "የማረጋገጫ ኮድ ላክ"
+                      : "Send verification code"}
             </Text>
           </Pressable>
           <Pressable onPress={onClose} style={styles.cancelButton}>
-            <Text style={styles.cancelText}>Cancel</Text>
+            <Text style={styles.cancelText}>{am ? "ሰርዝ" : "Cancel"}</Text>
           </Pressable>
         </View>
       </View>
@@ -1061,6 +1136,9 @@ export function PaymentModal({
   passengers,
   onClose,
   onConfirm,
+  isLiveCheckout = false,
+  submitting = false,
+  language = "en",
 }: {
   visible: boolean;
   trip: Trip | null;
@@ -1069,7 +1147,11 @@ export function PaymentModal({
   passengers: number;
   onClose: () => void;
   onConfirm: (paymentMethod: string) => void;
+  isLiveCheckout?: boolean;
+  submitting?: boolean;
+  language?: "en" | "am";
 }) {
+  const am = language === "am";
   const [selectedMethod, setSelectedMethod] = useState(ethiopianPaymentMethods[0]);
   const [showMethods, setShowMethods] = useState(false);
   return (
@@ -1111,8 +1193,14 @@ export function PaymentModal({
             <Text style={styles.paymentFare}>{totalFare ?? trip?.fare}</Text>
           </View>
           <View style={styles.paymentMethodsHeader}>
-            <Text style={styles.paymentMethodsTitle}>Choose payment method</Text>
-            <Text style={styles.paymentMethodsCaption}>Demo checkout · no money is charged</Text>
+            <Text style={styles.paymentMethodsTitle}>{am ? "የመክፈያ ዘዴ ይምረጡ" : "Choose payment method"}</Text>
+            <Text style={styles.paymentMethodsCaption}>
+              {isLiveCheckout
+                ? am
+                  ? "ደህንነቱ የተጠበቀ ክፍያ · ከተረጋገጠ በኋላ ትኬት ይሰጣል"
+                  : "Verified checkout · ticket issued after payment succeeds"
+                : "Demo checkout · no money is charged"}
+            </Text>
           </View>
           <Pressable onPress={() => setShowMethods((current) => !current)} style={styles.paymentSelector}>
             <OnlineBankMark method={selectedMethod} />
@@ -1148,13 +1236,25 @@ export function PaymentModal({
             ))}
             </ScrollView>
           ) : null}
-          <Pressable onPress={() => onConfirm(selectedMethod.name)} style={styles.paymentButton}>
+          <Pressable
+            disabled={submitting}
+            onPress={() => onConfirm(selectedMethod.name)}
+            style={[styles.paymentButton, submitting && styles.continueButtonDisabled]}
+          >
             <MaterialCommunityIcons
               name="lock-check-outline"
               color="white"
               size={19}
             />
-            <Text style={styles.continueButtonText}>Continue with {selectedMethod.name}</Text>
+            <Text style={styles.continueButtonText}>
+              {submitting
+                ? am
+                  ? "ክፍያ በማረጋገጥ ላይ..."
+                  : "Confirming payment..."
+                : am
+                  ? `በ${selectedMethod.name} ይቀጥሉ`
+                  : `Continue with ${selectedMethod.name}`}
+            </Text>
           </Pressable>
           <Pressable onPress={onClose} style={styles.cancelButton}>
             <Text style={styles.cancelText}>Go back</Text>
@@ -1190,9 +1290,11 @@ export function BookingConfirmedModal({
               size={48}
             />
           </View>
-          <Text style={styles.confirmationTitle}>Booking confirmed</Text>
+          <Text style={styles.confirmationTitle}>{ticket?.isDemo ? "Demo booking preview" : "Booking confirmed"}</Text>
           <Text style={styles.confirmationDetail}>
-            Your SholGo travel pass is ready. Keep it available when you board.
+            {ticket?.isDemo
+              ? "No payment was taken. This preview is not a ticket and cannot be used for boarding."
+              : "Your SholGo travel pass is ready. Keep it available when you board."}
           </Text>
           <View style={styles.confirmationSummary}>
             <View>
@@ -1212,10 +1314,12 @@ export function BookingConfirmedModal({
             />
             <Text style={styles.referenceText}>{ticket?.reference}</Text>
           </View>
-          <Pressable onPress={onViewPass} style={styles.continueButton}>
-            <MaterialCommunityIcons name="qrcode" color="white" size={19} />
-            <Text style={styles.continueButtonText}>Open travel pass</Text>
-          </Pressable>
+          {ticket?.isDemo || !ticket?.paymentVerified || !ticket?.qrToken ? null : (
+            <Pressable onPress={onViewPass} style={styles.continueButton}>
+              <MaterialCommunityIcons name="qrcode" color="white" size={19} />
+              <Text style={styles.continueButtonText}>Open travel pass</Text>
+            </Pressable>
+          )}
           <Pressable onPress={onClose} style={styles.cancelButton}>
             <Text style={styles.cancelText}>View My Trips</Text>
           </Pressable>
@@ -1329,10 +1433,22 @@ export function TicketModal({
   onClose: () => void;
 }) {
   const boarding = ticket?.boardingStatus ?? "not_checked_in";
-  const passState = ticket?.status === "cancelled" || ticket?.journeyStatus === "cancelled"
+  const isConfirmedAndPaid =
+    !ticket?.isDemo &&
+    ticket?.journeyStatus !== "cancelled" &&
+    ticket?.journeyStatus !== "arrived" &&
+    ticket?.status !== "cancelled" &&
+    ticket?.bookingStatus === "confirmed" &&
+    ticket?.paymentStatus === "succeeded" &&
+    Boolean(ticket?.qrToken);
+  const passState = ticket?.isDemo
+    ? { label: "DEMO ONLY", detail: "No payment was taken. This preview is not valid for boarding.", icon: "information-outline", tone: "invalid" }
+    : (ticket?.status === "cancelled" || ticket?.journeyStatus === "cancelled")
     ? { label: "CANCELLED", detail: "This ticket is no longer valid for boarding.", icon: "close-circle-outline", tone: "invalid" }
     : ticket?.journeyStatus === "arrived"
-      ? { label: "COMPLETED", detail: "This journey has been completed. Keep this receipt for your records.", icon: "check-decagram", tone: "used" }
+    ? { label: "COMPLETED", detail: "Keep this receipt for your records.", icon: "check-decagram", tone: "used" }
+    : !isConfirmedAndPaid
+    ? { label: "PAYMENT UNVERIFIED", detail: "Payment could not be verified or signed QR pass is unavailable. This record is not valid for boarding.", icon: "information-outline", tone: "invalid" }
     : boarding === "boarded"
       ? { label: "USED · BOARDED", detail: "This journey has been marked as boarded.", icon: "check-decagram", tone: "used" }
       : boarding === "no_show"
@@ -1340,10 +1456,8 @@ export function TicketModal({
         : boarding === "checked_in"
           ? { label: "CHECKED IN", detail: "Show this QR pass when you board.", icon: "check-circle-outline", tone: "valid" }
           : { label: "VALID FOR BOARDING", detail: "Show this QR pass when you board.", icon: "shield-check-outline", tone: "valid" };
-  const canScan = passState.tone === "valid";
-  const qrValue = ticket
-    ? `addisgo://ticket?ref=${encodeURIComponent(ticket.reference)}`
-    : "addisgo://ticket";
+  const canScan = passState.tone === "valid" && isConfirmedAndPaid;
+  const qrValue = isConfirmedAndPaid && ticket?.qrToken ? ticket.qrToken : "";
   return (
     <Modal
       transparent
@@ -1354,7 +1468,7 @@ export function TicketModal({
       <View style={styles.modalBackdrop}>
         <ScrollView contentContainerStyle={styles.ticketModalScroll}>
           <View style={styles.ticketModal}>
-            <Text style={styles.receiptLabel}>SHOLGO · YOUR TRAVEL PASS</Text>
+            <Text style={styles.receiptLabel}>{ticket?.isDemo ? "SHOLGO · DEMO PREVIEW" : ticket?.paymentVerified ? "SHOLGO · YOUR TRAVEL PASS" : "SHOLGO · UNVERIFIED RECORD"}</Text>
             <Text style={styles.ticketTitle}>{ticket?.route}</Text>
             <View style={[styles.ticketStateBadge, passState.tone === "used" && styles.ticketStateUsed, passState.tone === "invalid" && styles.ticketStateInvalid]}>
               <MaterialCommunityIcons color={passState.tone === "invalid" ? "#A63B32" : passState.tone === "used" ? "#335F4A" : green} name={passState.icon as never} size={15} />
@@ -1379,8 +1493,8 @@ export function TicketModal({
                 <Text style={styles.ticketValue}>{ticket?.fare}</Text>
               </View>
             </View>
-            <JourneyTracker boardingStatus={boarding} journeyStatus={ticket?.journeyStatus} route={ticket?.route} ticketStatus={ticket?.status} />
-            {canScan ? <View style={styles.largeQr}>
+            {ticket?.isDemo || !ticket?.paymentVerified ? null : <JourneyTracker boardingStatus={boarding} journeyStatus={ticket?.journeyStatus} route={ticket?.route} ticketStatus={ticket?.status} />}
+            {canScan && qrValue ? <View style={styles.largeQr}>
               <QRCode value={qrValue} size={164} color={ink} backgroundColor="white" />
             </View> : <View style={styles.ticketInactivePass}>
               <MaterialCommunityIcons color={passState.tone === "invalid" ? "#A63B32" : green} name={passState.icon as never} size={38} />
@@ -1394,7 +1508,11 @@ export function TicketModal({
             <View style={styles.offlinePassNotice}>
               <MaterialCommunityIcons name="wifi-off" color={green} size={17} />
               <Text style={styles.offlinePassNoticeText}>
-                This QR pass stays available on this phone without internet.
+                {ticket?.isDemo
+                  ? "Demo previews are stored on this phone only; no boarding pass was issued."
+                  : ticket?.paymentVerified
+                    ? "This QR pass stays available on this phone without internet."
+                    : "No verified payment record is available; no boarding pass was issued."}
               </Text>
             </View>
             <Pressable onPress={onClose} style={styles.continueButton}>
