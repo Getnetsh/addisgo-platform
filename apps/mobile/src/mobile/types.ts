@@ -27,6 +27,9 @@ export type Ticket = Trip & {
   boardingStatus?: "not_checked_in" | "checked_in" | "boarded" | "no_show";
   checkedInAt?: string;
   boardedAt?: string;
+  journeyStatus?: LiveTripTracking["journeyStatus"];
+  etaMinutes?: number | null;
+  liveLocationLabel?: string | null;
 };
 
 export type LiveTripTracking = {
@@ -37,6 +40,9 @@ export type LiveTripTracking = {
   etaMinutes: number | null;
   progressPercent: number;
   updatedAt: string | null;
+  boardingStatus: "not_checked_in" | "checked_in" | "boarded" | "no_show";
+  checkedInAt: string | null;
+  boardedAt: string | null;
 };
 
 export type NotificationTone = "success" | "info" | "warning";

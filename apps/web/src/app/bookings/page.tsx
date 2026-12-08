@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { TicketQrCode } from "@/components/ticket-qr";
 import { createClient } from "@/lib/supabase/client";
 
 type BookingStatus = "Confirmed" | "Cancelled" | string;
@@ -17,12 +16,18 @@ type Booking = {
   passengers?: number;
   createdAt?: string;
   travelDate?: string;
+  departureAt?: string;
+  isDemo?: boolean;
+  operator?: string;
+  coach?: string;
+  journeyStatus?: string;
 };
 
 type TripTab = "upcoming" | "completed" | "cancelled";
 type TripRating = { score: number; feedback?: string };
 
 const STORAGE_KEY = "addisgo-bookings";
+const DEMO_TRIPS_KEY = "addisgo-demo-trips";
 const RATINGS_KEY = "addisgo-trip-ratings";
 const TRIP_ALERTS_KEY = "addisgo-trip-alerts";
 
@@ -44,7 +49,55 @@ function toBooking(item: Record<string, unknown>): Booking | null {
     passengers: 1,
     createdAt: typeof item.created_at === "string" ? item.created_at : undefined,
     travelDate: departureAt ? departureAt.slice(0, 10) : undefined,
+    departureAt: departureAt || undefined,
+    operator: typeof route?.operator_name === "string" ? route.operator_name : undefined,
+    coach: typeof trip?.coach_name === "string" ? trip.coach_name : undefined,
+    journeyStatus: typeof trip?.journey_status === "string" ? trip.journey_status : undefined,
   };
+}
+
+function loadDemoTrips(): Booking[] {
+  const raw = localStorage.getItem(DEMO_TRIPS_KEY);
+  if (!raw) return [];
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed)) throw new Error("Saved demo trips have an invalid format.");
+
+  return parsed.map((item, index) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      throw new Error(`Saved demo trip ${index + 1} is invalid.`);
+    }
+    const value = item as Record<string, unknown>;
+    if (
+      value.isDemo !== true
+      || typeof value.id !== "string"
+      || typeof value.reference !== "string"
+      || typeof value.route !== "string"
+      || typeof value.departure !== "string"
+      || typeof value.seat !== "string"
+      || typeof value.status !== "string"
+      || typeof value.travelDate !== "string"
+      || typeof value.operator !== "string"
+      || typeof value.coach !== "string"
+      || typeof value.fare !== "number"
+      || typeof value.passengers !== "number"
+    ) {
+      throw new Error(`Saved demo trip ${index + 1} is missing required details.`);
+    }
+    return {
+      id: value.id,
+      reference: value.reference,
+      route: value.route,
+      departure: value.departure,
+      seat: value.seat,
+      fare: value.fare,
+      status: value.status,
+      travelDate: value.travelDate,
+      passengers: value.passengers,
+      operator: value.operator,
+      coach: value.coach,
+      isDemo: true,
+    };
+  });
 }
 
 export default function BookingsPage() {
@@ -61,18 +114,28 @@ export default function BookingsPage() {
 
   useEffect(() => {
     setToday(new Date().toISOString().slice(0, 10));
+    let demoTrips: Booking[] = [];
+    try {
+      demoTrips = loadDemoTrips();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Saved demo trips could not be loaded.");
+    }
     void (async () => {
       const { data: sessionData } = await createClient().auth.getSession();
-      if (!sessionData.session) { setBookings([]); setLoaded(true); return; }
+      if (!sessionData.session) { setBookings(demoTrips); setLoaded(true); return; }
       try {
-        const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
-        const response = await fetch(`${apiUrl}/api/v1/bookings/me`, { headers: { Authorization: `Bearer ${sessionData.session.access_token}` } });
+        const response = await fetch("/api/v1/bookings/me", { headers: { Authorization: `Bearer ${sessionData.session.access_token}` }, cache: "no-store" });
         const body = await response.json().catch(() => []);
         if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Your trips could not be loaded.");
         setBookings((Array.isArray(body) ? body : []).map((item) => toBooking(item as Record<string, unknown>)).filter((item): item is Booking => item !== null));
       } catch (error) {
         setBookings([]);
-        setNotice(error instanceof Error ? error.message : "Your trips could not be loaded.");
+        const message = error instanceof Error && !/failed to fetch|networkerror/i.test(error.message)
+          ? error.message
+          : "The live booking service could not be reached.";
+        setNotice(error instanceof Error
+          ? `Live trips could not be loaded: ${message}`
+          : "Your trips could not be loaded.");
       } finally { setLoaded(true); }
     })();
     try {
@@ -91,8 +154,12 @@ export default function BookingsPage() {
   const { upcoming, completed, cancelled } = useMemo(() => {
     const active = bookings.filter((booking) => booking.status !== "Cancelled");
     const cancelledTrips = bookings.filter((booking) => booking.status === "Cancelled");
-    const completedTrips = active.filter((booking) => Boolean(booking.travelDate && booking.travelDate < today));
-    const upcomingTrips = active.filter((booking) => !booking.travelDate || booking.travelDate >= today);
+    const completedTrips = active.filter((booking) =>
+      booking.journeyStatus === "arrived"
+      || (!booking.journeyStatus && Boolean(booking.travelDate && booking.travelDate < today)),
+    );
+    const completedIds = new Set(completedTrips.map((booking) => booking.id));
+    const upcomingTrips = active.filter((booking) => !completedIds.has(booking.id));
 
     return {
       upcoming: upcomingTrips,
@@ -141,17 +208,19 @@ export default function BookingsPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#f4f7f3] text-[#102a24]">
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#073f33]/95 text-white shadow-lg backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
+    <main className="rider-page min-h-screen bg-[#f4f7f3] text-[#102a24]" id="main-content" tabIndex={-1}>
+      <header className="rider-header sticky top-0 z-40 border-b border-white/10 bg-[#073f33]/95 text-white backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-5 px-4 sm:px-6">
           <a className="flex items-center gap-2.5" href="/">
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#f7c844] font-black text-[#073f33]">A</span>
-            <span className="text-xl font-black">AddisGo</span>
+            <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#f7c844] font-black text-[#073f33]">S</span>
+            <span className="text-xl font-black">SholGo</span>
           </a>
-          <nav className="flex items-center gap-2 text-sm font-bold sm:gap-5">
-            <a className="hidden text-emerald-100 transition hover:text-white sm:inline" href="/">Home</a>
-            <span className="rounded-full bg-white/15 px-3 py-2">My trips</span>
-            <a className="rounded-full border border-white/20 px-3 py-2 transition hover:bg-white/10" href="/ticket">Find ticket</a>
+          <nav aria-label="Main navigation" className="hidden items-center gap-5 text-sm font-bold text-emerald-50 md:flex">
+            <a className="transition hover:text-[#f7c844]" href="/#routes">Find a bus</a>
+            <span aria-current="page" className="rounded-full bg-white/10 px-3 py-2">My trips</span>
+            <a className="transition hover:text-[#f7c844]" href="/saved">Saved</a>
+            <a className="transition hover:text-[#f7c844]" href="/ticket">Find ticket</a>
+            <a className="transition hover:text-[#f7c844]" href="/support">Help</a>
           </nav>
         </div>
       </header>
@@ -163,10 +232,10 @@ export default function BookingsPage() {
             <div>
               <h1 className="text-3xl font-black sm:text-4xl">My trips</h1>
               <p className="mt-2 max-w-xl text-sm leading-6 text-emerald-50/80 sm:text-base">
-                Your tickets, trip status, and bus tracking are together in one place.
+                Upcoming journeys, trip history, receipts, and bus tracking in one place.
               </p>
             </div>
-            <a className="w-fit rounded-xl bg-[#f7c844] px-5 py-3 text-sm font-black text-[#17352d] shadow-sm transition hover:-translate-y-0.5" href="/#routes">
+            <a className="inline-flex w-fit shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#f7c844] px-5 py-3 text-sm font-black !text-[#17352d] !no-underline shadow-sm transition hover:-translate-y-0.5 hover:!text-[#17352d]" href="/#routes">
               + Book another trip
             </a>
           </div>
@@ -181,16 +250,16 @@ export default function BookingsPage() {
 
         <div className="mt-7 grid w-full grid-cols-3 rounded-2xl border border-emerald-950/10 bg-white p-1.5 shadow-sm sm:inline-flex sm:w-fit">
           <TabButton active={tab === "upcoming"} count={upcoming.length} label="Upcoming" onClick={() => setTab("upcoming")} />
-          <TabButton active={tab === "completed"} count={completed.length} label="Completed" onClick={() => setTab("completed")} />
+          <TabButton active={tab === "completed"} count={completed.length} label="History" onClick={() => setTab("completed")} />
           <TabButton active={tab === "cancelled"} count={cancelled.length} label="Cancelled" onClick={() => setTab("cancelled")} />
         </div>
 
         {!loaded ? (
           <LoadingCards />
         ) : visibleBookings.length ? (
-          <div className="mt-6 grid gap-5">
+          <div className="mt-6 grid gap-0">
             {visibleBookings.map((booking) => (
-              <TripCard
+              booking.isDemo ? <DemoTripCard booking={booking} key={booking.reference} /> : <TripCard
                 booking={booking}
                 rating={ratings[booking.reference]?.score}
                 state={tab}
@@ -236,79 +305,168 @@ function TabButton({ active, count, label, onClick }: { active: boolean; count: 
 }
 
 function TripCard({ alertsEnabled, booking, rating, state, onCancel, onRate, onTicket, onTrack, onToggleAlerts }: { alertsEnabled: boolean; booking: Booking; rating?: number; state: TripTab; onCancel: () => void; onRate: () => void; onTicket: () => void; onTrack: () => void; onToggleAlerts: () => void }) {
-  const passengerCount = booking.passengers ?? Math.max(1, booking.seat.split(",").length);
-  const [origin, destination] = booking.route.split(/\s*(?:→|to|-)\s*/).filter(Boolean);
-  const cancelled = state === "cancelled" || booking.status === "Cancelled";
-  const completed = state === "completed";
+  if (state === "upcoming") {
+    return <MobileUpcomingCard alertsEnabled={alertsEnabled} booking={booking} onCancel={onCancel} onTicket={onTicket} onTrack={onTrack} onToggleAlerts={onToggleAlerts} />;
+  }
+  return <MobileReceiptCard alertsEnabled={alertsEnabled} booking={booking} onCancel={onCancel} onRate={onRate} onTicket={onTicket} onTrack={onTrack} onToggleAlerts={onToggleAlerts} rating={rating} state={state} />;
+}
+
+function DemoTripCard({ booking }: { booking: Booking }) {
+  return <MobileReceiptCard booking={booking} isDemo />;
+}
+
+function MobileUpcomingCard({ alertsEnabled, booking, onCancel, onTicket, onTrack, onToggleAlerts }: { alertsEnabled: boolean; booking: Booking; onCancel: () => void; onTicket: () => void; onTrack: () => void; onToggleAlerts: () => void }) {
+  const countdown = departureCountdown(booking.departureAt);
 
   return (
-    <article className="adaptive-card group rounded-[20px] border border-emerald-950/10 bg-white shadow-[0_8px_24px_rgba(14,63,49,0.07)] transition duration-200 hover:-translate-y-0.5 hover:border-emerald-700/20 hover:shadow-[0_14px_30px_rgba(14,63,49,0.12)]">
-      <div className="grid gap-4 p-4 sm:p-5 lg:grid-cols-[1fr_auto]">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className={`rounded-full px-2.5 py-1 text-[11px] font-black ${cancelled ? "bg-rose-50 text-rose-700" : completed ? "bg-slate-100 text-slate-600" : "bg-emerald-100 text-emerald-800"}`}>
-              {cancelled ? "Cancelled" : completed ? "Completed" : "Confirmed"}
-            </span>
-            <span className="text-xs font-bold tracking-wide text-slate-400">{booking.reference}</span>
-          </div>
+    <article aria-label="Upcoming journey" className="mobile-upcoming-card">
+      <div className="mobile-upcoming-topline">
+        <span className="mobile-upcoming-badge"><i /> <ReceiptIcon className="h-[13px] w-[13px]" name="qr" /> TICKET READY</span>
+        <ReceiptIcon className="h-[23px] w-[23px] text-[#0b674f]" name="bus" />
+      </div>
+      <h2 className="mobile-upcoming-route">{booking.route}</h2>
+      <p className="mobile-upcoming-operator">{booking.operator ?? "Partner operator"}</p>
+      {countdown && <div className={`mobile-upcoming-countdown${countdown.urgent ? " is-urgent" : ""}`}>
+        <ReceiptIcon className="h-[15px] w-[15px]" name="clock" />
+        {countdown.label}
+      </div>}
+      <div className="mobile-upcoming-details">
+        <div><span>DEPARTURE</span><strong>{booking.departure}</strong></div>
+        <i />
+        <div><span>YOUR SEAT</span><strong>{booking.seat}</strong></div>
+        <i />
+        <div className="mobile-upcoming-reference"><span>REFERENCE</span><strong>{booking.reference}</strong></div>
+      </div>
+      <div className="mobile-upcoming-actions">
+        <button className="mobile-upcoming-track" onClick={onTrack} type="button"><ReceiptIcon className="h-[19px] w-[19px]" name="gps" />Track bus</button>
+        <a className="mobile-upcoming-ticket" href={`/ticket?ref=${encodeURIComponent(booking.reference)}`} onClick={onTicket}><ReceiptIcon className="h-[19px] w-[19px]" name="qr" />Ticket</a>
+      </div>
+      <div className="mobile-upcoming-secondary">
+        <button className="mobile-upcoming-alerts" onClick={onToggleAlerts} type="button"><ReceiptIcon className="h-[17px] w-[17px]" name="bell" />{alertsEnabled ? "Alerts on" : "Get alerts"}</button>
+        <a className="mobile-upcoming-rebook" href="/#routes"><ReceiptIcon className="h-[17px] w-[17px]" name="repeat" />Rebook</a>
+        <button className="mobile-upcoming-cancel" onClick={onCancel} type="button"><ReceiptIcon className="h-[17px] w-[17px]" name="close" />Cancel trip</button>
+      </div>
+    </article>
+  );
+}
 
-          <div className="mt-4 flex items-center gap-2.5 sm:gap-4">
-            <RouteStop label={origin || "Addis Ababa"} marker="●" />
-            <div className="min-w-10 flex-1 border-t-2 border-dashed border-emerald-300" />
-            <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-full bg-emerald-50 text-base text-[#0b674f]">🚌</span>
-            <div className="min-w-10 flex-1 border-t-2 border-dashed border-emerald-300" />
-            <RouteStop align="right" label={destination || "Destination"} marker="◆" />
-          </div>
+function MobileReceiptCard({
+  alertsEnabled = false,
+  booking,
+  isDemo = false,
+  onCancel,
+  onRate,
+  onTicket,
+  onTrack,
+  onToggleAlerts,
+  rating,
+  state = "upcoming",
+}: {
+  alertsEnabled?: boolean;
+  booking: Booking;
+  isDemo?: boolean;
+  onCancel?: () => void;
+  onRate?: () => void;
+  onTicket?: () => void;
+  onTrack?: () => void;
+  onToggleAlerts?: () => void;
+  rating?: number;
+  state?: TripTab;
+}) {
+  const cancelled = state === "cancelled" || booking.status === "Cancelled";
+  const completed = state === "completed";
+  const statusText = isDemo ? "Preview · no charge" : cancelled ? "Cancelled" : completed ? "Completed" : booking.status === "Confirmed" ? "Paid" : booking.status;
+  const railLabel = isDemo ? "PREVIEW" : cancelled ? "CANCELLED" : completed ? "COMPLETED" : "TRIP";
+  const routeDate = formatReceiptDate(booking);
 
-          <div className="mt-4 grid gap-2 rounded-xl bg-[#f5f8f5] p-3 text-sm sm:grid-cols-4">
-            <Detail label="Departure" value={`${formatBookingDate(booking.travelDate)} · ${booking.departure}`} />
-            <Detail label="Seat" value={booking.seat} />
-            <Detail label="Passengers" value={String(passengerCount)} />
-            <Detail label="Total" value={`ETB ${booking.fare}`} />
-          </div>
-          {!completed && !cancelled && (
-            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs font-bold text-slate-600">
-              <span className="rounded-full bg-emerald-50 px-2.5 py-1.5 text-emerald-800">✓ QR ticket ready</span>
-              <span className="rounded-full bg-slate-100 px-2.5 py-1.5">Arrive 15 min early</span>
-            </div>
-          )}
-          {!completed && !cancelled && alertsEnabled && <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-black text-amber-800">● Travel alerts on · boarding, delay and service updates</p>}
-          {completed && <p className="mt-3 text-xs font-bold text-slate-500">{rating ? `Your rating: ${"★".repeat(rating)}${"☆".repeat(5 - rating)}` : "How was your journey?"}</p>}
+  return (
+    <article aria-label={isDemo ? "Demo trip receipt" : "Trip receipt"} className="mobile-receipt-card mx-auto mt-3 w-full max-w-3xl overflow-hidden rounded-[19px] border border-[#dde7e0] bg-white p-3 shadow-sm">
+      <div className="flex items-stretch gap-3">
+        <div className={`flex w-16 shrink-0 flex-col items-center justify-center rounded-[13px] px-[9px] py-3 text-center ${cancelled ? "bg-[#a85c53]" : "bg-[#0b674f]"}`}>
+          <ReceiptIcon className="h-6 w-6 text-white" name={cancelled ? "close" : "ticket"} />
+          <span className="mt-[7px] text-[8px] font-black tracking-[0.07em] text-[#d7f9e3]">{railLabel}</span>
+          <span className="mt-1 text-[9px] font-extrabold text-white">{routeDate}</span>
         </div>
 
-        <div className="flex items-center gap-3 border-t border-slate-100 pt-4 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">
-          <TicketQr reference={booking.reference} />
-          <div className="hidden text-xs text-slate-400 sm:block lg:hidden xl:block">Scan at<br />boarding</div>
+        <div className="min-w-0 flex-1 py-0.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="mobile-receipt-label text-[8px] font-black tracking-[0.1em] text-[#6f8479]">SHOLGO RECEIPT</p>
+            <span className={`inline-flex shrink-0 items-center gap-1 rounded-[10px] px-[7px] py-1 text-[8px] font-black ${cancelled ? "bg-[#fbe9e7] text-[#985047]" : isDemo ? "bg-amber-50 text-amber-900" : "bg-[#e8f8ed] text-[#287551]"}`}>
+              <i className={`h-1.5 w-1.5 rounded-full ${cancelled ? "bg-[#b6584f]" : isDemo ? "bg-amber-700" : "bg-[#16a467]"}`} />
+              {statusText}
+            </span>
+          </div>
+          <h2 className="mobile-receipt-route mt-[7px] truncate text-sm font-black text-[#102a24]">{booking.route}</h2>
+          <p className="mobile-receipt-detail mt-1 truncate text-[10px] text-[#597066]">{booking.operator ?? "Partner operator"} · Seat {booking.seat}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-[5px] text-[10px] font-extrabold text-[#536d61]">
+            <ReceiptIcon className="h-[13px] w-[13px] text-[#6f857a]" name="clock" />
+            <span>{booking.departure}</span>
+            <i className="mx-0.5 h-[11px] border-l border-[#d5e2d9]" />
+            <span>{isDemo ? "Preview fare" : `ETB ${formatFareForReceipt(booking.fare)}`}</span>
+          </div>
+          <p className="mobile-receipt-reference mt-[7px] truncate text-[10px] font-black text-[#0b674f]">{isDemo ? "Demo preview · no booking reference" : `Ref · ${booking.reference}`}</p>
         </div>
       </div>
 
-      <div className="adaptive-card-actions border-t border-slate-100 bg-[#fbfcfa] px-4 py-3 sm:px-5">
-        {!completed && !cancelled && (
-          <button className="rounded-lg bg-[#0b674f] px-3.5 py-2 text-xs font-black text-white transition hover:bg-[#074d3c]" onClick={onTrack} type="button">Track bus</button>
-        )}
-        <a className="rounded-lg border border-emerald-900/15 bg-white px-3.5 py-2 text-xs font-black text-[#0b674f] transition hover:bg-emerald-50" href={`/ticket?ref=${encodeURIComponent(booking.reference)}`} onClick={onTicket}>View ticket</a>
-        <a className="rounded-lg border border-emerald-900/15 bg-white px-3.5 py-2 text-xs font-black text-[#0b674f] transition hover:bg-emerald-50" href="/#routes">Rebook</a>
-        {!completed && !cancelled && <button className={`rounded-lg border px-3.5 py-2 text-xs font-black transition ${alertsEnabled ? "border-amber-200 bg-amber-50 text-amber-800" : "border-emerald-900/15 bg-white text-[#0b674f] hover:bg-emerald-50"}`} onClick={onToggleAlerts} type="button">{alertsEnabled ? "Alerts on" : "Get alerts"}</button>}
-        {completed && <button className="rounded-lg border border-emerald-900/15 bg-white px-3.5 py-2 text-xs font-black text-[#0b674f] transition hover:bg-emerald-50" onClick={onRate} type="button">{rating ? "Update rating" : "Rate trip"}</button>}
-        {!completed && !cancelled && (
-          <button className="ml-auto px-2 py-2 text-xs font-bold text-rose-600 hover:text-rose-800" onClick={onCancel} type="button">Cancel trip</button>
+      <div className="mobile-receipt-actions mt-[11px] flex flex-wrap items-center gap-2">
+        {isDemo ? (
+          <>
+            <span className="inline-flex items-center gap-1.5 rounded-[10px] border border-amber-200 bg-amber-50 px-[11px] py-[9px] text-[10px] font-black text-amber-900">Preview only · no ticket</span>
+            <a className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#cbe4d3] bg-[#f1faf4] px-[11px] py-[9px] text-[11px] font-black !text-[#0b674f] !no-underline" href="/#routes"><ReceiptIcon className="h-[18px] w-[18px] text-[#0b674f]" name="repeat" />Book live trip</a>
+          </>
+        ) : (
+          <>
+            <a className="inline-flex items-center gap-1.5 rounded-[10px] bg-[#0b674f] px-[11px] py-[9px] text-[11px] font-black !text-white !no-underline" href={`/ticket?ref=${encodeURIComponent(booking.reference)}`} onClick={onTicket}><ReceiptIcon className="h-[18px] w-[18px] text-white" name="qr" />{completed ? "Receipt" : "Ticket"}</a>
+            <a className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#cbe4d3] bg-[#f1faf4] px-[11px] py-[9px] text-[11px] font-black !text-[#0b674f] !no-underline" href="/#routes"><ReceiptIcon className="h-[18px] w-[18px] text-[#0b674f]" name="repeat" />Rebook</a>
+            {completed && <button className="inline-flex items-center justify-center gap-[5px] rounded-[10px] border border-[#f2d57c] bg-[#fff8e5] px-[11px] py-[9px] text-[10px] font-black text-[#9a6700]" onClick={onRate} type="button"><ReceiptIcon className="h-[18px] w-[18px] text-[#9a6700]" name="star" />{rating ? "Update rating" : "Rate trip"}</button>}
+            {!completed && !cancelled && <button className="rounded-[10px] border border-[#cbe4d3] bg-white px-3 py-2 text-[10px] font-black text-[#0b674f]" onClick={onTrack} type="button">Track bus</button>}
+            {!completed && !cancelled && <button className={`rounded-[10px] border px-3 py-2 text-[10px] font-black ${alertsEnabled ? "border-amber-200 bg-amber-50 text-amber-800" : "border-[#cbe4d3] bg-white text-[#0b674f]"}`} onClick={onToggleAlerts} type="button">{alertsEnabled ? "Alerts on" : "Get alerts"}</button>}
+            {!completed && !cancelled && <button className="ml-auto px-2 py-2 text-[10px] font-bold text-rose-600" onClick={onCancel} type="button">Cancel trip</button>}
+          </>
         )}
       </div>
     </article>
   );
 }
 
-function RouteStop({ align = "left", label, marker }: { align?: "left" | "right"; label: string; marker: string }) {
+function ReceiptIcon({ className, name }: { className: string; name: "ticket" | "close" | "clock" | "qr" | "repeat" | "star" | "bus" | "gps" | "bell" }) {
   return (
-    <div className={align === "right" ? "text-right" : "text-left"}>
-      <span className="text-xs font-black text-[#0b674f]">{marker}</span>
-      <p className="mt-1 text-sm font-black sm:text-base">{label}</p>
-    </div>
+    <svg aria-hidden="true" className={className} fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" viewBox="0 0 24 24">
+      {name === "ticket" && <><path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h12a2.5 2.5 0 0 1 2.5 2.5V10a2.5 2.5 0 0 0 0 5v2.5A2.5 2.5 0 0 1 18 20H6a2.5 2.5 0 0 1-2.5-2.5V15a2.5 2.5 0 0 0 0-5V7.5Z" /><path d="M13 6v2m0 2v2m0 2v2m0 2v2" /><path d="m7 12 1.8 1.8L12 10.5" /></>}
+      {name === "close" && <><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6m0-6-6 6" /></>}
+      {name === "clock" && <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>}
+      {name === "qr" && <><path d="M3 9V5a2 2 0 0 1 2-2h4m6 0h4a2 2 0 0 1 2 2v4M3 15v4a2 2 0 0 0 2 2h4m6 0h4a2 2 0 0 0 2-2v-4" /><path d="M7 7h3v3H7zm7 0h3v3h-3zm-7 7h3v3H7zm7 0h1m2 0h1v3h-3v-1" /></>}
+      {name === "repeat" && <><path d="m17 2 4 4-4 4" /><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4" /><path d="M21 13v2a3 3 0 0 1-3 3H3" /></>}
+      {name === "star" && <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z" />}
+      {name === "bus" && <><path d="M5 16V7a2 2 0 0 1 1.6-2l3.8-.8a8 8 0 0 1 3.2 0l3.8.8A2 2 0 0 1 19 7v9" /><path d="M5 11h14M7 16h10l2 2v1h-2m-10 0H5v-1l2-2Zm1 3v1m8-1v1" /><circle cx="8" cy="14" r=".7" /><circle cx="16" cy="14" r=".7" /></>}
+      {name === "gps" && <><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" /><path d="M12 2v3m10 7h-3M12 22v-3M2 12h3" /></>}
+      {name === "bell" && <><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></>}
+    </svg>
   );
 }
 
-function Detail({ label, value }: { label: string; value: string }) {
-  return <div><p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{label}</p><p className="mt-0.5 text-sm font-black text-slate-800">{value}</p></div>;
+function departureCountdown(departureAt?: string): { label: string; urgent: boolean } | null {
+  if (!departureAt || Number.isNaN(Date.parse(departureAt))) return null;
+  const minutes = Math.ceil((Date.parse(departureAt) - Date.now()) / 60_000);
+  if (minutes <= 0) return { label: "Departure time has passed", urgent: true };
+  if (minutes <= 20) return { label: `Boarding soon · ${minutes} min`, urgent: true };
+  if (minutes < 60) return { label: `Departs in ${minutes} min`, urgent: false };
+  if (minutes < 24 * 60) {
+    const hours = Math.floor(minutes / 60);
+    return { label: `Departs in ${hours}h ${minutes % 60}m`, urgent: false };
+  }
+  return {
+    label: `Departs ${new Date(departureAt).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}`,
+    urgent: false,
+  };
+}
+
+function formatReceiptDate(booking: Booking) {
+  if (booking.createdAt) {
+    const paidAt = new Date(booking.createdAt);
+    if (!Number.isNaN(paidAt.getTime())) return paidAt.toLocaleDateString();
+  }
+  return formatBookingDate(booking.travelDate);
 }
 
 function formatBookingDate(value?: string) {
@@ -319,8 +477,12 @@ function formatBookingDate(value?: string) {
   return `${day} ${labels[month - 1]}`;
 }
 
-function TicketQr({ reference }: { reference: string }) {
-  return <TicketQrCode reference={reference} size={80} />;
+function Detail({ label, value }: { label: string; value: string }) {
+  return <div><p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{label}</p><p className="mt-0.5 text-sm font-black text-slate-800">{value}</p></div>;
+}
+
+function formatFareForReceipt(fare: number) {
+  return new Intl.NumberFormat("en-US").format(fare);
 }
 
 function TrackingPanel({ booking, onClose }: { booking: Booking; onClose: () => void }) {
@@ -427,9 +589,9 @@ function RatingDialog({ booking, onClose, onSave }: { booking: Booking; onClose:
 
 function EmptyState({ tab }: { tab: TripTab }) {
   const history = tab !== "upcoming";
-  const title = tab === "completed" ? "No completed journeys yet" : tab === "cancelled" ? "No cancelled trips" : "No upcoming trip";
+  const title = tab === "completed" ? "No trip history yet" : tab === "cancelled" ? "No cancelled trips" : "No upcoming trip";
   const description = tab === "completed"
-    ? "Trips you have taken will appear here."
+    ? "Completed journeys and receipts will appear here."
     : tab === "cancelled"
       ? "Cancelled tickets remain here for your records."
       : "Choose a route and reserve your seat to start your next journey.";

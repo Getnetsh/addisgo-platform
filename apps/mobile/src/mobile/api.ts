@@ -11,6 +11,9 @@ type ApiTrip = {
   fare_etb: number;
   coach_name: string;
   capacity: number;
+  journey_status?: LiveTripTracking["journeyStatus"];
+  eta_minutes?: number | null;
+  live_location_label?: string | null;
   route?: {
     id?: string;
     service_type?: string;
@@ -98,6 +101,9 @@ type ApiNotification = {
 };
 
 type ApiTracking = {
+  boarding_status?: "not_checked_in" | "checked_in" | "boarded" | "no_show";
+  checked_in_at?: string | null;
+  boarded_at?: string | null;
   trip?: {
     journey_status?: LiveTripTracking["journeyStatus"];
     live_location_label?: string | null;
@@ -373,6 +379,9 @@ export async function loadBookings(accessToken: string): Promise<Ticket[]> {
       boardingStatus: booking.boarding_status ?? "not_checked_in",
       checkedInAt: booking.checked_in_at ?? undefined,
       boardedAt: booking.boarded_at ?? undefined,
+      journeyStatus: trip?.journey_status ?? "scheduled",
+      etaMinutes: trip?.eta_minutes ?? null,
+      liveLocationLabel: trip?.live_location_label ?? null,
     };
   });
 }
@@ -396,6 +405,9 @@ export async function loadBookingTracking(
     etaMinutes: record.trip?.eta_minutes ?? null,
     progressPercent: record.trip?.progress_percent ?? 0,
     updatedAt: record.trip?.tracking_updated_at ?? null,
+    boardingStatus: record.boarding_status ?? "not_checked_in",
+    checkedInAt: record.checked_in_at ?? null,
+    boardedAt: record.boarded_at ?? null,
   };
 }
 
@@ -433,6 +445,25 @@ export async function requestRefundReview(
   }
 }
 
+export async function submitTripFeedback(
+  accessToken: string,
+  bookingId: string,
+  rating: number,
+  comment: string,
+): Promise<void> {
+  const response = await fetch(`${requireApiUrl()}/bookings/${bookingId}/feedback`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...authorizedHeaders(accessToken),
+    },
+    body: JSON.stringify({ rating, comment: comment.trim() || null }),
+  });
+  if (!response.ok) {
+    throw new Error(await errorMessage(response, "Your feedback could not be saved."));
+  }
+}
+
 export async function loadNotifications(accessToken: string): Promise<AppNotification[]> {
   const response = await fetch(`${requireApiUrl()}/notifications`, {
     headers: authorizedHeaders(accessToken),
@@ -467,6 +498,16 @@ export async function markNotificationRead(
   });
   if (!response.ok) {
     throw new Error(await errorMessage(response, "This notification could not be marked as read."));
+  }
+}
+
+export async function clearReadNotifications(accessToken: string): Promise<void> {
+  const response = await fetch(`${requireApiUrl()}/notifications/read`, {
+    method: "DELETE",
+    headers: authorizedHeaders(accessToken),
+  });
+  if (!response.ok) {
+    throw new Error(await errorMessage(response, "Read notifications could not be cleared."));
   }
 }
 

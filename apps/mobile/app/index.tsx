@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   Image,
   Pressable,
   ScrollView,
@@ -22,6 +23,7 @@ import {
   createBooking,
   createSeatHold,
   createSupportRequest,
+  clearReadNotifications,
   cancelBooking,
   isApiConfigured,
   loadBookingTracking,
@@ -37,6 +39,7 @@ import {
   refreshPhoneSession,
   requestPhoneOtp,
   requestRefundReview,
+  submitTripFeedback,
   removeSavedJourney,
   saveJourney,
   type SavedJourney,
@@ -66,6 +69,7 @@ import {
   SignInModal,
   SwitchButton,
   TicketModal,
+  TripFeedbackModal,
   TripTrackingModal,
   TripCard,
   TripsEmptyState,
@@ -208,6 +212,10 @@ export default function Home() {
   const [confirmedTicket, setConfirmedTicket] = useState<Ticket | null>(null);
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [tripReminders, setTripReminders] = useState<string[]>([]);
+  const [feedbackTicket, setFeedbackTicket] = useState<Ticket | null>(null);
+  const [submittingFeedback, setSubmittingFeedback] = useState(false);
+  const [feedbackSubmittedBookings, setFeedbackSubmittedBookings] = useState<string[]>([]);
+  const [refundReviewRequests, setRefundReviewRequests] = useState<string[]>([]);
   const [tripsView, setTripsView] = useState<"upcoming" | "history">("upcoming");
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [notificationsVisible, setNotificationsVisible] = useState(false);
@@ -227,6 +235,9 @@ export default function Home() {
   const [serviceAlerts, setServiceAlerts] = useState<ServiceAlert[]>([]);
   const [localNow, setLocalNow] = useState(() => new Date());
   const [lastScheduleRefresh, setLastScheduleRefresh] = useState<Date | null>(null);
+  const [lastAccountSync, setLastAccountSync] = useState<Date | null>(null);
+  const [accountSyncing, setAccountSyncing] = useState(false);
+  const [accountSyncError, setAccountSyncError] = useState(false);
   const [apiStatus, setApiStatus] = useState<
     "checking" | "connected" | "local" | "offline"
   >(isApiConfigured() ? "checking" : "local");
@@ -384,6 +395,23 @@ export default function Home() {
     return () => clearInterval(clock);
   }, []);
 
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active" && accessToken && isApiConfigured()) {
+        void syncAccountData(accessToken);
+      }
+    });
+    return () => subscription.remove();
+  }, [accessToken]);
+
+  useEffect(() => {
+    if (!accessToken || !isApiConfigured()) return;
+    const accountRefresh = setInterval(() => {
+      void syncAccountData(accessToken);
+    }, 60_000);
+    return () => clearInterval(accountRefresh);
+  }, [accessToken]);
+
   const refreshTracking = useCallback(async () => {
     if (!trackingTicket?.bookingId || !accessToken || !isApiConfigured()) return;
     setTrackingLoading(true);
@@ -392,6 +420,21 @@ export default function Home() {
       setLiveTracking(nextTracking);
       setTrackingError(null);
       setTrackingLastRefreshed(new Date());
+      setTickets((current) => {
+        const next = current.map((ticket) => ticket.bookingId === trackingTicket.bookingId
+          ? {
+            ...ticket,
+            boardingStatus: nextTracking.boardingStatus,
+            checkedInAt: nextTracking.checkedInAt ?? undefined,
+            boardedAt: nextTracking.boardedAt ?? undefined,
+            journeyStatus: nextTracking.journeyStatus,
+            etaMinutes: nextTracking.etaMinutes,
+            liveLocationLabel: nextTracking.locationLabel,
+          }
+          : ticket);
+        void AsyncStorage.setItem(ticketsKey, JSON.stringify(next));
+        return next;
+      });
     } catch (error) {
       setTrackingError(error instanceof Error ? error.message : "Live tracking is unavailable.");
     } finally {
@@ -579,30 +622,32 @@ export default function Home() {
   }
 
   async function syncAccountData(token: string) {
-    const [bookingResult, notificationResult, profileResult, savedJourneyResult, supportResult] = await Promise.allSettled([
-      loadBookings(token),
-      loadNotifications(token),
-      loadRiderProfile(token),
-      loadSavedJourneys(token),
-      loadSupportRequests(token),
-    ]);
-    if (bookingResult.status === "fulfilled") {
-      await saveTickets(bookingResult.value);
+    setAccountSyncing(true);
+    try {
+      const [bookingResult, notificationResult, profileResult, savedJourneyResult, supportResult] = await Promise.allSettled([
+        loadBookings(token),
+        loadNotifications(token),
+        loadRiderProfile(token),
+        loadSavedJourneys(token),
+        loadSupportRequests(token),
+      ]);
+      if (bookingResult.status === "fulfilled") await saveTickets(bookingResult.value);
+      if (notificationResult.status === "fulfilled") {
+        setNotifications(notificationResult.value);
+        await AsyncStorage.setItem(notificationsKey, JSON.stringify(notificationResult.value));
+      }
+      if (profileResult.status === "fulfilled") applyRemoteProfile(profileResult.value);
+      if (savedJourneyResult.status === "fulfilled") setSavedJourneys(savedJourneyResult.value);
+      if (supportResult.status === "fulfilled") setSupportRequests(supportResult.value);
+      const refreshed = [bookingResult, notificationResult, profileResult, savedJourneyResult, supportResult]
+        .some((result) => result.status === "fulfilled");
+      setAccountSyncError(!refreshed);
+      if (refreshed) setLastAccountSync(new Date());
+    } catch {
+      setAccountSyncError(true);
+    } finally {
+      setAccountSyncing(false);
     }
-    if (notificationResult.status === "fulfilled") {
-      setNotifications(notificationResult.value);
-      await AsyncStorage.setItem(
-        notificationsKey,
-        JSON.stringify(notificationResult.value),
-      );
-    }
-    if (profileResult.status === "fulfilled") {
-      applyRemoteProfile(profileResult.value);
-    }
-    if (savedJourneyResult.status === "fulfilled") {
-      setSavedJourneys(savedJourneyResult.value);
-    }
-    if (supportResult.status === "fulfilled") setSupportRequests(supportResult.value);
   }
 
   function applyRemoteProfile(profile: RiderProfile) {
@@ -723,6 +768,9 @@ export default function Home() {
   function clearNotifications() {
     setNotifications([]);
     void AsyncStorage.removeItem(notificationsKey);
+    if (accessToken && isApiConfigured()) {
+      void clearReadNotifications(accessToken).catch(() => undefined);
+    }
   }
 
   function openNotificationJourney(notification: AppNotification) {
@@ -1099,6 +1147,63 @@ export default function Home() {
     setService(trip.service ?? "city");
     setPassengers(Math.max(1, seat.split(",").length));
     chooseTrip(trip);
+  }
+
+  function findAlternativeForCancelledTrip(ticket: Ticket) {
+    const [routeFrom, routeTo] = ticket.route.includes("→")
+      ? ticket.route.split("→").map((place) => place.trim())
+      : [from, to];
+    setService(ticket.service ?? "city");
+    setFrom(ticket.from ?? routeFrom);
+    setTo(ticket.to ?? routeTo);
+    setSearchComplete(true);
+    setTab("Home");
+  }
+
+  function getHelpForTrip(ticket: Ticket) {
+    setSupportCategory(ticket.journeyStatus === "delayed" ? "bus_delay" : "booking");
+    setSupportMessage(`I need help with ${ticket.route}. Ticket reference: ${ticket.reference}.`);
+    setTab("Support");
+  }
+
+  async function requestCancelledJourneyRefund(ticket: Ticket) {
+    if (!ticket.bookingId || !accessToken || !isApiConfigured()) {
+      Alert.alert("Refund review", "Connect your account to request a refund review for this cancelled journey.");
+      return;
+    }
+    try {
+      await requestRefundReview(accessToken, ticket.bookingId, "Operator cancelled journey");
+      setRefundReviewRequests((current) => [...current, ticket.bookingId!]);
+      addNotification({
+        title: "Refund review requested",
+        message: `We sent your refund review request for ${ticket.route}.`,
+        tone: "success",
+      });
+    } catch (error) {
+      Alert.alert("Refund request unavailable", error instanceof Error ? error.message : "Please try again.");
+    }
+  }
+
+  async function sendTripFeedback(rating: number, comment: string) {
+    if (!feedbackTicket?.bookingId || !accessToken || !isApiConfigured()) {
+      Alert.alert("Feedback unavailable", "Connect your account to send feedback for this journey.");
+      return;
+    }
+    setSubmittingFeedback(true);
+    try {
+      await submitTripFeedback(accessToken, feedbackTicket.bookingId, rating, comment);
+      setFeedbackSubmittedBookings((current) => [...current, feedbackTicket.bookingId!]);
+      addNotification({
+        title: "Thank you for your feedback",
+        message: `Your ${rating}-star rating for ${feedbackTicket.route} was saved.`,
+        tone: "success",
+      });
+      setFeedbackTicket(null);
+    } catch (error) {
+      Alert.alert("Feedback unavailable", error instanceof Error ? error.message : "Please try again.");
+    } finally {
+      setSubmittingFeedback(false);
+    }
   }
 
   function changeUpcomingTrip(ticket: Ticket) {
@@ -2090,7 +2195,7 @@ export default function Home() {
   function renderTrips() {
     if (!tickets.length)
       return <TripsEmptyState onPress={() => setTab("Home")} />;
-    const upcomingTicket = tickets.find((ticket) => ticket.status !== "cancelled");
+    const upcomingTicket = tickets.find((ticket) => ticket.status !== "cancelled" && ticket.journeyStatus !== "arrived");
     const pastTickets = tickets.filter(
       (ticket) => ticket.reference !== upcomingTicket?.reference,
     );
@@ -2100,6 +2205,16 @@ export default function Home() {
         <Text style={styles.screenText}>
           Your next journey, travel pass, and saved receipts.
         </Text>
+        <View style={styles.tripsRefreshRow}>
+          {lastAccountSync ? <View style={styles.tripsSyncStatus}>
+            <View style={[styles.tripsSyncDot, accountSyncError && styles.tripsSyncDotOffline]} />
+            <Text style={styles.tripsSyncText}>{accountSyncError ? "Using your last saved journey updates" : `Live updates checked ${lastAccountSync.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`}</Text>
+          </View> : <Text style={styles.tripsSyncText}>Your travel passes are available on this phone.</Text>}
+          {accessToken && isApiConfigured() ? <Pressable disabled={accountSyncing} onPress={() => void syncAccountData(accessToken)} style={[styles.tripsRefreshButton, accountSyncing && styles.tripsRefreshButtonDisabled]}>
+            <MaterialCommunityIcons color={green} name="refresh" size={14} />
+            <Text style={styles.tripsRefreshButtonText}>{accountSyncing ? "Updating" : "Refresh"}</Text>
+          </Pressable> : null}
+        </View>
         <View style={styles.tripViewTabs}>
           <Pressable
             onPress={() => setTripsView("upcoming")}
@@ -2128,11 +2243,29 @@ export default function Home() {
               onTrackBus={() => setTrackingTicket(upcomingTicket)}
               onChangeTrip={() => changeUpcomingTrip(upcomingTicket)}
               onCancelTrip={() => cancelUpcomingTrip(upcomingTicket)}
+              onGetHelp={() => getHelpForTrip(upcomingTicket)}
               changeAllowed={ticketChangeWindow(upcomingTicket).allowed}
               changeWindowDetail={ticketChangeWindow(upcomingTicket).detail}
               reminderSet={tripReminders.includes(upcomingTicket.reference)}
               onSetReminder={() => toggleTripReminder(upcomingTicket)}
             />
+            {upcomingTicket.journeyStatus === "cancelled" ? <View style={styles.cancelledJourneyActions}>
+              <View style={styles.cancelledJourneyCopy}>
+                <MaterialCommunityIcons color="#A63B32" name="alert-circle-outline" size={21} />
+                <View style={styles.cancelledJourneyTextWrap}>
+                  <Text style={styles.cancelledJourneyTitle}>This departure was cancelled</Text>
+                  <Text style={styles.cancelledJourneyDetail}>Choose another bus or send a refund review request.</Text>
+                </View>
+              </View>
+              <View style={styles.cancelledJourneyButtons}>
+                <Pressable onPress={() => findAlternativeForCancelledTrip(upcomingTicket)} style={styles.findAlternativeButton}>
+                  <Text style={styles.findAlternativeButtonText}>Find another bus</Text>
+                </Pressable>
+                <Pressable disabled={!upcomingTicket.bookingId || refundReviewRequests.includes(upcomingTicket.bookingId)} onPress={() => void requestCancelledJourneyRefund(upcomingTicket)} style={[styles.cancelledRefundButton, (!upcomingTicket.bookingId || refundReviewRequests.includes(upcomingTicket.bookingId)) && styles.cancelledRefundButtonDisabled]}>
+                  <Text style={styles.cancelledRefundButtonText}>{upcomingTicket.bookingId && refundReviewRequests.includes(upcomingTicket.bookingId) ? "Review requested" : "Request refund"}</Text>
+                </Pressable>
+              </View>
+            </View> : null}
             </>
           ) : (
             <View style={styles.tripHistoryEmpty}>
@@ -2151,6 +2284,7 @@ export default function Home() {
                 ticket={ticket}
                 onPress={() => setDetailTicket(ticket)}
                 onRebook={() => rebookTicket(ticket)}
+                onRate={ticket.journeyStatus === "arrived" && ticket.bookingId && !feedbackSubmittedBookings.includes(ticket.bookingId) ? () => setFeedbackTicket(ticket) : undefined}
               />
             ))}
           </>
@@ -3045,6 +3179,12 @@ export default function Home() {
       <TicketModal
         ticket={detailTicket}
         onClose={() => setDetailTicket(null)}
+      />
+      <TripFeedbackModal
+        ticket={feedbackTicket}
+        submitting={submittingFeedback}
+        onClose={() => !submittingFeedback && setFeedbackTicket(null)}
+        onSubmit={(rating, comment) => void sendTripFeedback(rating, comment)}
       />
       <TripTrackingModal
         ticket={trackingTicket}

@@ -38,19 +38,19 @@ export default function SupportPage() {
   }, [category, query]);
 
   return (
-    <main className="min-h-screen bg-[#f3f7f3] text-[#102a24]">
+    <main className="rider-page support-page min-h-screen bg-[#f3f7f3] text-[#102a24]" id="main-content" tabIndex={-1}>
       <header className="sticky top-0 z-30 border-b border-white/10 bg-[#073f33]/95 text-white shadow-lg backdrop-blur">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <a className="flex items-center gap-2.5" href="/"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[#f7c844] font-black text-[#073f33]">A</span><span className="text-xl font-black">AddisGo</span></a>
+          <a className="flex items-center gap-2.5" href="/"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[#f7c844] font-black text-[#073f33]">S</span><span className="text-xl font-black">SholGo</span></a>
           <nav className="flex items-center gap-2 text-sm font-bold sm:gap-5"><a className="hidden text-emerald-100 hover:text-white sm:inline" href="/">Home</a><a className="rounded-full border border-white/20 px-3 py-2 hover:bg-white/10" href="/bookings">My trips</a><span className="rounded-full bg-white/15 px-3 py-2">Help</span></nav>
         </div>
       </header>
 
-      <section className="bg-gradient-to-br from-[#064334] via-[#087056] to-[#0a8964] px-4 py-12 text-white sm:px-6 sm:py-16">
+      <section className="bg-gradient-to-br from-[#064334] via-[#087056] to-[#0a8964] px-4 py-8 text-white sm:px-6 sm:py-10">
         <div className="mx-auto max-w-4xl text-center">
-          <p className="text-xs font-black tracking-[0.22em] text-[#f7c844]">ADDISGO SUPPORT</p>
+          <p className="text-xs font-black tracking-[0.22em] text-[#f7c844]">SHOLGO SUPPORT</p>
           <h1 className="mt-3 text-3xl font-black sm:text-5xl">How can we help your journey?</h1>
-          <p className="mx-auto mt-4 max-w-2xl text-sm leading-6 text-emerald-50/80 sm:text-base">Find quick answers, manage common travel issues, or send a support request to the AddisGo team.</p>
+          <p className="mx-auto mt-4 max-w-2xl text-sm leading-6 text-emerald-50/80 sm:text-base">Find quick answers, manage common travel issues, or send a support request to the SholGo team.</p>
           <label className="mx-auto mt-7 flex max-w-2xl items-center gap-3 rounded-2xl bg-white p-2 pl-4 text-left shadow-2xl">
             <span className="text-xl text-[#0b674f]">⌕</span>
             <input aria-label="Search help" className="min-w-0 flex-1 py-3 font-semibold text-slate-800 outline-none placeholder:font-medium" onChange={(event) => setQuery(event.target.value)} placeholder="Search bookings, payments, tracking…" value={query} />
@@ -72,8 +72,8 @@ export default function SupportPage() {
           {(["All", "Booking", "Payment", "Journey", "Accessibility"] as HelpCategory[]).map((item) => <button aria-selected={category === item} className={`rounded-full px-4 py-2 text-sm font-black transition ${category === item ? "bg-[#0b674f] text-white shadow" : "border border-emerald-950/10 bg-white text-slate-600 hover:border-emerald-300"}`} key={item} onClick={() => setCategory(item)} role="tab" type="button">{item}</button>)}
         </div>
 
-        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {visibleTopics.map((topic) => <article className="rounded-[22px] border border-emerald-950/10 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md" key={topic.title}><span className="grid h-11 w-11 place-items-center rounded-xl bg-emerald-50 text-xl">{topic.icon}</span><p className="mt-4 text-xs font-black tracking-wider text-[#df6b35]">{topic.category.toUpperCase()}</p><h2 className="mt-1 text-lg font-black">{topic.title}</h2><p className="mt-2 text-sm leading-6 text-slate-500">{topic.text}</p></article>)}
+        <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {visibleTopics.map((topic) => <article className="group relative min-h-[150px] overflow-hidden rounded-2xl border border-emerald-950/10 bg-white p-4 shadow-sm transition hover:-translate-y-1 hover:border-emerald-700/20 hover:shadow-lg" key={topic.title}><div className="absolute right-0 top-0 h-16 w-16 rounded-bl-full bg-emerald-50/50" /><span className="relative grid h-9 w-9 place-items-center rounded-xl bg-emerald-50 text-base text-[#0b674f]">{topic.icon}</span><p className="mt-3 text-[10px] font-black tracking-wider text-[#df6b35]">{topic.category.toUpperCase()}</p><h2 className="mt-1 text-[15px] font-black leading-tight">{topic.title}</h2><p className="mt-1.5 text-xs leading-5 text-slate-500">{topic.text}</p></article>)}
         </div>
         {!visibleTopics.length && <div className="mt-6 rounded-[22px] border border-dashed border-emerald-900/20 bg-white p-9 text-center"><h2 className="text-xl font-black">No help topic matched</h2><p className="mt-2 text-sm text-slate-500">Try a different phrase or send a support request.</p><button className="mt-5 rounded-xl bg-[#0b674f] px-5 py-3 text-sm font-black text-white" onClick={() => { setRequestType("General help"); setRequestOpen(true); }} type="button">Contact support</button></div>}
 
@@ -82,7 +82,7 @@ export default function SupportPage() {
             <p className="text-xs font-black tracking-[0.18em] text-[#df6b35]">COMMON QUESTIONS</p><h2 className="mt-2 text-2xl font-black">Answers before you travel</h2>
             <div className="mt-5 divide-y divide-slate-100">{faqs.map(([question, answer], index) => <div key={question}><button aria-expanded={openFaq === index} className="flex w-full items-center justify-between gap-4 py-4 text-left font-black" onClick={() => setOpenFaq(openFaq === index ? null : index)} type="button"><span>{question}</span><span className="text-xl text-[#0b674f]">{openFaq === index ? "−" : "+"}</span></button>{openFaq === index && <p className="pb-5 pr-8 text-sm leading-6 text-slate-500">{answer}</p>}</div>)}</div>
           </section>
-          <aside className="h-fit rounded-[26px] bg-[#102f28] p-6 text-white shadow-xl"><span className="grid h-12 w-12 place-items-center rounded-2xl bg-rose-500/15 text-2xl">!</span><p className="mt-5 text-xs font-black tracking-[0.17em] text-[#f7c844]">URGENT SAFETY</p><h2 className="mt-2 text-2xl font-black">Need immediate help?</h2><p className="mt-3 text-sm leading-6 text-emerald-50/75">If there is immediate danger or a medical emergency, contact local emergency services or ask station staff for help. AddisGo support requests are not monitored as an emergency channel.</p></aside>
+          <aside className="h-fit rounded-[26px] bg-[#102f28] p-6 text-white shadow-xl"><span className="grid h-12 w-12 place-items-center rounded-2xl bg-rose-500/15 text-2xl">!</span><p className="mt-5 text-xs font-black tracking-[0.17em] text-[#f7c844]">URGENT SAFETY</p><h2 className="mt-2 text-2xl font-black">Need immediate help?</h2><p className="mt-3 text-sm leading-6 text-emerald-50/75">If there is immediate danger or a medical emergency, contact local emergency services or ask station staff for help. SholGo support requests are not monitored as an emergency channel.</p></aside>
         </div>
       </section>
 
@@ -91,8 +91,8 @@ export default function SupportPage() {
   );
 }
 
-function SupportAction({ action, icon, onClick, text, title }: { action: string; icon: string; onClick: () => void; text: string; title: string }) { return <article className="rounded-[22px] border border-emerald-950/10 bg-white p-5 shadow-sm"><span className="grid h-11 w-11 place-items-center rounded-xl bg-emerald-50 text-xl">{icon}</span><h2 className="mt-4 text-lg font-black">{title}</h2><p className="mt-2 min-h-12 text-sm leading-6 text-slate-500">{text}</p><button className="mt-4 text-sm font-black text-[#0b674f]" onClick={onClick} type="button">{action} →</button></article>; }
-function SupportLink({ action, href, icon, text, title }: { action: string; href: string; icon: string; text: string; title: string }) { return <article className="rounded-[22px] border border-emerald-950/10 bg-white p-5 shadow-sm"><span className="grid h-11 w-11 place-items-center rounded-xl bg-emerald-50 text-xl">{icon}</span><h2 className="mt-4 text-lg font-black">{title}</h2><p className="mt-2 min-h-12 text-sm leading-6 text-slate-500">{text}</p><a className="mt-4 inline-block text-sm font-black text-[#0b674f]" href={href}>{action} →</a></article>; }
+function SupportAction({ action, icon, onClick, text, title }: { action: string; icon: string; onClick: () => void; text: string; title: string }) { return <article className="relative min-h-[158px] rounded-2xl border border-emerald-950/10 bg-white p-4 shadow-sm"><span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-50 text-base text-[#0b674f]">{icon}</span><h2 className="mt-3 text-[15px] font-black leading-tight">{title}</h2><p className="mt-1.5 text-xs leading-5 text-slate-500">{text}</p><button className="mt-3 min-h-8 text-xs font-black text-[#0b674f]" onClick={onClick} type="button">{action} →</button></article>; }
+function SupportLink({ action, href, icon, text, title }: { action: string; href: string; icon: string; text: string; title: string }) { return <article className="relative min-h-[158px] rounded-2xl border border-emerald-950/10 bg-white p-4 shadow-sm"><span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-50 text-base text-[#0b674f]">{icon}</span><h2 className="mt-3 text-[15px] font-black leading-tight">{title}</h2><p className="mt-1.5 text-xs leading-5 text-slate-500">{text}</p><a className="mt-3 inline-block min-h-8 text-xs font-black text-[#0b674f]" href={href}>{action} →</a></article>; }
 
 function SupportRequestDialog({ initialType, onClose, onSubmitted }: { initialType: RequestType; onClose: () => void; onSubmitted: (reference: string) => void }) {
   const [type, setType] = useState<RequestType>(initialType);

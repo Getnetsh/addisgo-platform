@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import "bootstrap/dist/css/bootstrap-grid.min.css";
+import "bootstrap/dist/css/bootstrap.min.css";
 import "./globals.css";
 import { RiderSiteFooter } from "@/components/rider-site-footer";
 
@@ -12,7 +12,11 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body>{children}<RiderSiteFooter /></body>
+      <body>
+        <a className="skip-link" href="#main-content">Skip to main content</a>
+        {children}
+        <RiderSiteFooter />
+      </body>
     </html>
   );
 }

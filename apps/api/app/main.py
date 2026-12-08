@@ -14,6 +14,7 @@ from .schemas import (
     BookingCreate,
     BookingResponse,
     RefundRequestCreate,
+    TripFeedbackCreate,
     RiderProfileUpdate,
     RiderAvatarUpload,
     SavedJourneyCreate,
@@ -67,6 +68,15 @@ def require_operator_key(x_operator_key: Annotated[str | None, Header()] = None)
 def maybe_data(response: object) -> dict | None:
     """Return an optional single-row result across supported Supabase client versions."""
     return getattr(response, "data", None) if response is not None else None
+
+
+def normalize_route_stops(route: object) -> None:
+    if not isinstance(route, dict):
+        return
+    for stop_name in ("origin", "destination"):
+        stop = route.get(stop_name)
+        if isinstance(stop, dict):
+            route[stop_name] = stop.get("name") or ("Addis Ababa" if stop_name == "origin" else "Destination")
 
 
 def ensure_stop_id(name: str, city: str) -> str:
@@ -680,13 +690,18 @@ def my_bookings(user_id: Annotated[str, Depends(current_user_id)]) -> list[dict]
         .select(
             "id,booking_reference,trip_id,seat_number,total_amount,status,boarding_status,checked_in_at,boarded_at,created_at,"
             "trips(departure_at,arrival_at,coach_name,journey_status,live_location_label,live_latitude,live_longitude,"
-            "eta_minutes,progress_percent,tracking_updated_at,routes(origin,destination))"
+            "eta_minutes,progress_percent,tracking_updated_at,"
+            "routes(origin:origin_stop_id(name,city),destination:destination_stop_id(name,city),operator_name))"
         )
         .eq("passenger_id", user_id)
         .order("created_at", desc=True)
         .execute()
     )
-    return response.data
+    bookings = response.data
+    for booking in bookings:
+        trip = booking.get("trips")
+        normalize_route_stops(trip.get("routes") if isinstance(trip, dict) else None)
+    return bookings
 
 
 @app.get("/api/v1/bookings/{booking_id}/tracking")
@@ -698,9 +713,9 @@ def my_booking_tracking(
         get_supabase()
         .table("bookings")
         .select(
-            "id,booking_reference,status,boarding_status,"
+            "id,booking_reference,status,boarding_status,checked_in_at,boarded_at,"
             "trip:trips(id,journey_status,live_location_label,live_latitude,live_longitude,eta_minutes,progress_percent,"
-            "tracking_updated_at,routes(origin,destination))"
+            "tracking_updated_at,routes(origin:origin_stop_id(name,city),destination:destination_stop_id(name,city)))"
         )
         .eq("id", booking_id)
         .eq("passenger_id", user_id)
@@ -710,6 +725,8 @@ def my_booking_tracking(
     )
     if booking is None:
         raise HTTPException(status_code=404, detail="This booking was not found.")
+    trip = booking.get("trip")
+    normalize_route_stops(trip.get("routes") if isinstance(trip, dict) else None)
     return booking
 
 
@@ -753,6 +770,47 @@ def cancel_my_booking(
     if not updated:
         raise HTTPException(status_code=500, detail="We could not cancel this booking. Try again.")
     return updated[0]
+
+
+@app.post("/api/v1/bookings/{booking_id}/feedback", status_code=status.HTTP_201_CREATED)
+def create_trip_feedback(
+    booking_id: str,
+    payload: TripFeedbackCreate,
+    user_id: Annotated[str, Depends(current_user_id)],
+) -> dict:
+    """Save or replace the rider's feedback after an arrived journey."""
+    supabase = get_supabase()
+    booking = (
+        supabase.table("bookings")
+        .select("id,trip:trips(journey_status)")
+        .eq("id", booking_id)
+        .eq("passenger_id", user_id)
+        .maybe_single()
+        .execute()
+        .data
+    )
+    if booking is None:
+        raise HTTPException(status_code=404, detail="This booking was not found.")
+    if (booking.get("trip") or {}).get("journey_status") != "arrived":
+        raise HTTPException(status_code=409, detail="Feedback is available after the journey arrives.")
+    saved = (
+        supabase.table("trip_feedback")
+        .upsert(
+            {
+                "booking_id": booking_id,
+                "rider_id": user_id,
+                "rating": payload.rating,
+                "comment": payload.comment.strip() if payload.comment else None,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            },
+            on_conflict="booking_id",
+        )
+        .execute()
+        .data
+    )
+    if not saved:
+        raise HTTPException(status_code=500, detail="We could not save your feedback. Try again.")
+    return saved[0]
 
 
 @app.post("/api/v1/bookings/{booking_id}/refund-request")
@@ -1023,5 +1081,11 @@ def mark_my_notification_read(
     user_id: Annotated[str, Depends(current_user_id)],
 ) -> dict:
     return mark_rider_notification_read(notification_id, user_id)
+
+
+@app.delete("/api/v1/notifications/read", status_code=status.HTTP_204_NO_CONTENT)
+def clear_my_read_notifications(user_id: Annotated[str, Depends(current_user_id)]) -> None:
+    """Remove read inbox items for the signed-in rider across devices."""
+    get_supabase().table("notifications").delete().eq("audience", "rider").eq("recipient_id", user_id).not_.is_("read_at", "null").execute()
 
 

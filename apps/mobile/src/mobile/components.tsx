@@ -397,12 +397,15 @@ export function ReceiptCard({
   ticket,
   onPress,
   onRebook,
+  onRate,
 }: {
   ticket: Ticket;
   onPress: () => void;
   onRebook?: () => void;
+  onRate?: () => void;
 }) {
   const cancelled = ticket.status === "cancelled";
+  const completed = ticket.journeyStatus === "arrived";
   return (
     <View style={styles.receipt}>
       <View style={styles.receiptMain}>
@@ -412,7 +415,7 @@ export function ReceiptCard({
             color="white"
             size={24}
           />
-          <Text style={styles.receiptRailLabel}>{cancelled ? "CANCELLED" : "TRIP"}</Text>
+          <Text style={styles.receiptRailLabel}>{cancelled ? "CANCELLED" : completed ? "COMPLETED" : "TRIP"}</Text>
           <Text style={styles.receiptRailDate}>{ticket.paidAt}</Text>
         </View>
         <View style={styles.receiptInfo}>
@@ -421,7 +424,7 @@ export function ReceiptCard({
             <View style={[styles.receiptStatusPill, cancelled && styles.receiptStatusPillCancelled]}>
               <View style={[styles.receiptStatusDot, cancelled && styles.receiptStatusDotCancelled]} />
               <Text style={[styles.receiptStatusText, cancelled && styles.receiptStatusTextCancelled]}>
-                {cancelled ? "Cancelled" : "Paid"}
+                {cancelled ? "Cancelled" : completed ? "Completed" : "Paid"}
               </Text>
             </View>
           </View>
@@ -441,12 +444,18 @@ export function ReceiptCard({
       <View style={styles.receiptActions}>
         <Pressable onPress={onPress} style={styles.receiptTicketAction}>
           <MaterialCommunityIcons name="qrcode-scan" color="white" size={18} />
-          <Text style={styles.receiptTicketActionText}>Ticket</Text>
+          <Text style={styles.receiptTicketActionText}>{completed ? "Receipt" : "Ticket"}</Text>
         </Pressable>
         {onRebook && (
           <Pressable onPress={onRebook} style={styles.receiptRebookAction}>
             <MaterialCommunityIcons name="repeat" color={green} size={18} />
             <Text style={styles.receiptRebookActionText}>Rebook</Text>
+          </Pressable>
+        )}
+        {onRate && (
+          <Pressable onPress={onRate} style={styles.receiptRateAction}>
+            <MaterialCommunityIcons name="star-outline" color={gold} size={18} />
+            <Text style={styles.receiptRateActionText}>Rate trip</Text>
           </Pressable>
         )}
       </View>
@@ -460,6 +469,7 @@ export function UpcomingTripCard({
   onTrackBus,
   onChangeTrip,
   onCancelTrip,
+  onGetHelp,
   changeAllowed,
   changeWindowDetail,
   reminderSet,
@@ -470,6 +480,7 @@ export function UpcomingTripCard({
   onTrackBus: () => void;
   onChangeTrip: () => void;
   onCancelTrip: () => void;
+  onGetHelp: () => void;
   changeAllowed: boolean;
   changeWindowDetail: string;
   reminderSet: boolean;
@@ -504,6 +515,26 @@ export function UpcomingTripCard({
       {countdown ? <View style={[styles.upcomingCountdown, countdown.urgent && styles.upcomingCountdownUrgent]}>
         <MaterialCommunityIcons color={countdown.urgent ? "#A85B00" : green} name={countdown.urgent ? "clock-alert-outline" : "clock-fast"} size={15} />
         <Text style={[styles.upcomingCountdownText, countdown.urgent && styles.upcomingCountdownTextUrgent]}>{countdown.label}</Text>
+      </View> : null}
+      {ticket.journeyStatus === "delayed" ? <View style={styles.tripDelayNotice}>
+        <MaterialCommunityIcons color="#A85B00" name="clock-alert-outline" size={18} />
+        <View style={styles.tripDelayCopy}>
+          <Text style={styles.tripDelayTitle}>Journey delayed</Text>
+          <Text style={styles.tripDelayText}>{ticket.etaMinutes === null || ticket.etaMinutes === undefined ? "The operator will publish a new ETA shortly." : `Latest ETA: about ${ticket.etaMinutes} min${ticket.liveLocationLabel ? ` · bus near ${ticket.liveLocationLabel}` : ""}.`}</Text>
+          <Pressable onPress={onGetHelp} style={styles.tripDelayHelpButton}>
+            <Text style={styles.tripDelayHelpText}>Get help with this delay</Text>
+            <MaterialCommunityIcons color="#8E5600" name="arrow-right" size={14} />
+          </Pressable>
+        </View>
+      </View> : null}
+      {ticket.journeyStatus === "boarding" ? <View style={styles.tripBoardingNotice}>
+        <View style={styles.tripBoardingIcon}>
+          <MaterialCommunityIcons color="white" name="bus-marker" size={20} />
+        </View>
+        <View style={styles.tripBoardingCopy}>
+          <Text style={styles.tripBoardingTitle}>Boarding is now open</Text>
+          <Text style={styles.tripBoardingText}>{ticket.liveLocationLabel ? `Meet the bus near ${ticket.liveLocationLabel} and keep your QR pass ready.` : "Please go to the departure point and keep your QR pass ready."}</Text>
+        </View>
       </View> : null}
       <View style={styles.upcomingTripDetails}>
         <View>
@@ -597,6 +628,14 @@ export function TripTrackingModal({
   const liveLocationIsStale = tracking?.updatedAt
     ? Date.now() - new Date(tracking.updatedAt).getTime() > 10 * 60 * 1000
     : false;
+  const riderBoardingStatus = tracking?.boardingStatus ?? ticket?.boardingStatus ?? "not_checked_in";
+  const riderBoardingCopy = riderBoardingStatus === "boarded"
+    ? { icon: "bus-check", label: "You are on board", tone: "success" }
+    : riderBoardingStatus === "checked_in"
+      ? { icon: "check-decagram", label: "You are checked in", tone: "success" }
+      : riderBoardingStatus === "no_show"
+        ? { icon: "clock-alert-outline", label: "Boarding was missed", tone: "warning" }
+        : { icon: "qrcode-scan", label: "QR ticket ready for boarding", tone: "neutral" };
 
   return (
     <Modal
@@ -647,6 +686,10 @@ export function TripTrackingModal({
               <Text style={styles.trackingEtaLabel}>ETA</Text>
               {estimatedArrivalLabel ? <Text style={styles.trackingArrivalTime}>~{estimatedArrivalLabel}</Text> : null}
             </View>
+          </View>
+          <View style={[styles.trackingBoardingState, riderBoardingCopy.tone === "success" && styles.trackingBoardingStateSuccess, riderBoardingCopy.tone === "warning" && styles.trackingBoardingStateWarning]}>
+            <MaterialCommunityIcons color={riderBoardingCopy.tone === "warning" ? "#A85B00" : green} name={riderBoardingCopy.icon as never} size={16} />
+            <Text style={[styles.trackingBoardingText, riderBoardingCopy.tone === "warning" && styles.trackingBoardingTextWarning]}>{riderBoardingCopy.label}</Text>
           </View>
           {hasLiveCoordinates ? (
             <View style={styles.trackingGpsBadge}>
@@ -1286,8 +1329,10 @@ export function TicketModal({
   onClose: () => void;
 }) {
   const boarding = ticket?.boardingStatus ?? "not_checked_in";
-  const passState = ticket?.status === "cancelled"
+  const passState = ticket?.status === "cancelled" || ticket?.journeyStatus === "cancelled"
     ? { label: "CANCELLED", detail: "This ticket is no longer valid for boarding.", icon: "close-circle-outline", tone: "invalid" }
+    : ticket?.journeyStatus === "arrived"
+      ? { label: "COMPLETED", detail: "This journey has been completed. Keep this receipt for your records.", icon: "check-decagram", tone: "used" }
     : boarding === "boarded"
       ? { label: "USED · BOARDED", detail: "This journey has been marked as boarded.", icon: "check-decagram", tone: "used" }
       : boarding === "no_show"
@@ -1334,7 +1379,7 @@ export function TicketModal({
                 <Text style={styles.ticketValue}>{ticket?.fare}</Text>
               </View>
             </View>
-            <JourneyTracker boardingStatus={boarding} route={ticket?.route} ticketStatus={ticket?.status} />
+            <JourneyTracker boardingStatus={boarding} journeyStatus={ticket?.journeyStatus} route={ticket?.route} ticketStatus={ticket?.status} />
             {canScan ? <View style={styles.largeQr}>
               <QRCode value={qrValue} size={164} color={ink} backgroundColor="white" />
             </View> : <View style={styles.ticketInactivePass}>
@@ -1361,7 +1406,50 @@ export function TicketModal({
     </Modal>
   );
 }
-export function JourneyTracker({ boardingStatus, route, ticketStatus }: { boardingStatus?: Ticket["boardingStatus"]; route?: string; ticketStatus?: Ticket["status"] }) {
+export function TripFeedbackModal({
+  ticket,
+  submitting,
+  onClose,
+  onSubmit,
+}: {
+  ticket: Ticket | null;
+  submitting: boolean;
+  onClose: () => void;
+  onSubmit: (rating: number, comment: string) => void;
+}) {
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState("");
+  return (
+    <Modal transparent animationType="slide" visible={ticket !== null} onRequestClose={onClose}>
+      <View style={styles.modalBackdrop}>
+        <View style={styles.feedbackModal}>
+          <View style={styles.feedbackModalTopline}>
+            <View>
+              <Text style={styles.receiptLabel}>SHOLGO FEEDBACK</Text>
+              <Text style={styles.feedbackTitle}>How was your journey?</Text>
+            </View>
+            <Pressable onPress={onClose} style={styles.trackingCloseButton}>
+              <MaterialCommunityIcons color={ink} name="close" size={22} />
+            </Pressable>
+          </View>
+          <Text numberOfLines={1} style={styles.feedbackRoute}>{ticket?.route}</Text>
+          <Text style={styles.feedbackPrompt}>Your feedback helps operators improve future trips.</Text>
+          <View style={styles.ratingRow}>
+            {[1, 2, 3, 4, 5].map((value) => <Pressable key={value} onPress={() => setRating(value)} style={styles.ratingStar}>
+              <MaterialCommunityIcons color={value <= rating ? gold : "#D7E2DB"} name={value <= rating ? "star" : "star-outline"} size={35} />
+            </Pressable>)}
+          </View>
+          <TextInput maxLength={600} multiline onChangeText={setComment} placeholder="Tell us what went well or what could improve (optional)" placeholderTextColor="#82938A" style={styles.feedbackInput} value={comment} />
+          <Pressable disabled={submitting} onPress={() => onSubmit(rating, comment)} style={[styles.continueButton, submitting && styles.continueButtonDisabled]}>
+            <Text style={styles.continueButtonText}>{submitting ? "Sending…" : "Send feedback"}</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+export function JourneyTracker({ boardingStatus, journeyStatus, route, ticketStatus }: { boardingStatus?: Ticket["boardingStatus"]; journeyStatus?: Ticket["journeyStatus"]; route?: string; ticketStatus?: Ticket["status"] }) {
   const [from, to] = route?.includes("→")
     ? route.split("→").map((place) => place.trim())
     : ["Megenagna", "Mexico Square"];
@@ -1370,7 +1458,7 @@ export function JourneyTracker({ boardingStatus, route, ticketStatus }: { boardi
       <View style={styles.trackerHeader}>
         <View>
           <Text style={styles.trackerTitle}>Journey tracking</Text>
-          <Text style={styles.trackerStatus}>● {ticketStatus === "cancelled" ? "Cancelled" : boardingStatus === "boarded" ? "Boarded" : boardingStatus === "checked_in" ? "Checked in" : "Ready for boarding"}</Text>
+          <Text style={styles.trackerStatus}>● {ticketStatus === "cancelled" || journeyStatus === "cancelled" ? "Cancelled" : journeyStatus === "arrived" ? "Journey completed" : boardingStatus === "boarded" ? "Boarded" : boardingStatus === "checked_in" ? "Checked in" : journeyStatus === "delayed" ? "Delayed" : journeyStatus === "on_route" ? "On route" : "Ready for boarding"}</Text>
         </View>
         <MaterialCommunityIcons name="crosshairs-gps" color={green} size={23} />
       </View>

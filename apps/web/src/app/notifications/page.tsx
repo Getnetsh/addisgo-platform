@@ -79,17 +79,17 @@ export default function NotificationsPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#f3f7f3] text-[#102a24]">
+    <main className="rider-page min-h-screen bg-[#f3f7f3] text-[#102a24]" id="main-content" tabIndex={-1}>
       <header className="sticky top-0 z-30 border-b border-white/10 bg-[#073f33]/95 text-white shadow-lg backdrop-blur">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <a className="flex items-center gap-2.5" href="/"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[#f7c844] font-black text-[#073f33]">A</span><span className="text-xl font-black">AddisGo</span></a>
+          <a className="flex items-center gap-2.5" href="/"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[#f7c844] font-black text-[#073f33]">S</span><span className="text-xl font-black">SholGo</span></a>
           <nav className="flex items-center gap-2 text-sm font-bold sm:gap-5"><a className="hidden text-emerald-100 hover:text-white sm:inline" href="/">Home</a><a className="rounded-full border border-white/20 px-3 py-2 hover:bg-white/10" href="/status">Service status</a><span className="rounded-full bg-white/15 px-3 py-2">Notifications</span></nav>
         </div>
       </header>
 
       <section className="mx-auto max-w-5xl px-4 pb-10 pt-6 sm:px-6 sm:pt-8">
         <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
-          <div><p className="text-xs font-black tracking-[0.2em] text-[#df6b35]">TRAVEL UPDATES</p><h1 className="mt-2 text-3xl font-black sm:text-4xl">Notifications</h1><p className="mt-2 text-sm text-slate-500">Private booking, boarding, and journey updates from your AddisGo account.</p></div>
+          <div><p className="text-xs font-black tracking-[0.2em] text-[#df6b35]">TRAVEL UPDATES</p><h1 className="mt-2 text-3xl font-black sm:text-4xl">Notifications</h1><p className="mt-2 text-sm text-slate-500">Private booking, boarding, and journey updates from your SholGo account.</p></div>
           <button className="w-fit rounded-xl border border-emerald-900/15 bg-white px-4 py-2.5 text-sm font-black text-[#0b674f] shadow-sm disabled:cursor-default disabled:opacity-50" disabled={!unread} onClick={markAllRead} type="button">✓ Mark all as read</button>
         </div>
 
@@ -133,5 +133,5 @@ function NotificationItem({ item, onRead }: { item: RiderNotification; onRead: (
   </article>;
 }
 
-function Summary({ count, icon, label }: { count: number; icon: string; label: string }) { return <article className="flex items-center gap-3 rounded-[18px] border border-emerald-950/10 bg-white p-4 shadow-sm"><span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-50 text-base">{icon}</span><div><strong className="text-xl font-black">{count}</strong><p className="text-xs text-slate-500">{label}</p></div></article>; }
+function Summary({ count, icon, label }: { count: number; icon: string; label: string }) { return <article className="flex min-h-[72px] items-center gap-3 rounded-2xl border border-emerald-950/10 bg-white p-3 shadow-sm"><span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-50 text-sm">{icon}</span><div><strong className="text-lg font-black">{count}</strong><p className="mt-0.5 text-xs text-slate-500">{label}</p></div></article>; }
 

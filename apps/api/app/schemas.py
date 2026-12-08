@@ -24,6 +24,11 @@ class RefundRequestCreate(BaseModel):
     reason: str = Field(default="Changed travel plans", min_length=3, max_length=500)
 
 
+class TripFeedbackCreate(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    comment: str | None = Field(default=None, max_length=600)
+
+
 class OperatorRefundReview(BaseModel):
     status: Literal["reviewing", "approved", "rejected"]
     review_note: str | None = Field(default=None, max_length=500)

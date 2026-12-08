@@ -2093,3 +2093,135 @@
     transition: none;
   }
 }
+
+.shell {
+  background:
+    radial-gradient(circle at 82% 4%, rgba(241, 189, 61, .09), transparent 24rem),
+    #edf4f1;
+}
+
+.topbar {
+  box-shadow: 0 5px 20px rgba(13, 67, 48, .04);
+}
+
+.hero,
+.metricCard,
+.departuresCard,
+.manifestSection,
+.refundSection,
+.fleetSection,
+.reportsSection,
+.createStrip,
+.tripForm,
+.notificationPanel {
+  border-color: rgba(18, 99, 79, .11);
+  box-shadow: 0 14px 36px rgba(12, 65, 48, .08);
+}
+
+.hero {
+  border-radius: 20px;
+  background-image:
+    linear-gradient(90deg, rgb(0 57 43 / 97%) 0%, rgb(0 88 63 / 84%) 42%, rgb(0 75 55 / 16%) 78%),
+    url("/images/operator-hero.png");
+  box-shadow: 0 18px 42px rgba(5, 62, 43, .16);
+}
+
+.metricCard {
+  border-radius: 18px;
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+
+.metricCard:hover {
+  transform: translateY(-3px);
+  border-color: rgba(18, 99, 79, .22);
+  box-shadow: 0 16px 34px rgba(12, 65, 48, .11);
+}
+
+.metricIcon {
+  border-radius: 16px;
+  box-shadow: inset 0 1px rgba(255, 255, 255, .55);
+}
+
+.departuresCard,
+.manifestSection,
+.refundSection,
+.fleetSection,
+.reportsSection,
+.createStrip {
+  border-radius: 20px;
+}
+
+.vehicleCard,
+.refundCard,
+.reportMetric,
+.metricCard,
+.trackingControl,
+.ticketValidator,
+.seatControl {
+  transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+
+.vehicleCard:hover,
+.refundCard:hover {
+  transform: translateY(-2px);
+  border-color: rgba(18, 99, 79, .22);
+  box-shadow: 0 14px 28px rgba(12, 65, 48, .09);
+}
+
+.statusFilters,
+.operationsToolbar,
+.scheduleConnect,
+.trackingControl,
+.ticketValidator {
+  border-radius: 12px;
+}
+
+.primaryButton,
+.secondaryButton,
+.refreshButton,
+.cancelButton,
+.stripButton {
+  border-radius: 11px;
+  min-height: 40px;
+  font-size: 11px;
+}
+
+.primaryButton,
+.secondaryButton,
+.stripButton {
+  box-shadow: 0 8px 18px rgba(7, 110, 66, .16);
+}
+
+.keyInputWrap,
+.tripSearch,
+.field input,
+.field select,
+.manifestSearch,
+.manifestControls select {
+  border-radius: 11px;
+  background: #fff;
+}
+
+@media (max-width: 760px) {
+  .hero,
+  .metricCard,
+  .departuresCard,
+  .manifestSection,
+  .refundSection,
+  .fleetSection,
+  .reportsSection,
+  .createStrip {
+    border-radius: 16px;
+  }
+
+  .metricCard {
+    box-shadow: 0 8px 22px rgba(12, 65, 48, .07);
+  }
+
+  .trackingControl,
+  .ticketValidator,
+  .vehicleCard,
+  .refundCard {
+    border-radius: 12px;
+  }
+}

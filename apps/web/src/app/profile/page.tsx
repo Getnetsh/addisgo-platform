@@ -180,10 +180,10 @@ export default function ProfilePage() {
   if (!signedIn) return <SignedOutProfile />;
 
   return (
-    <main className="min-h-screen bg-[#f3f7f3] text-[#102a24]">
+    <main className="rider-page min-h-screen bg-[#f3f7f3] text-[#102a24]" id="main-content" tabIndex={-1}>
       <header className="sticky top-0 z-30 border-b border-white/10 bg-[#073f33]/95 text-white shadow-lg backdrop-blur">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <a className="flex items-center gap-2.5" href="/"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[#f7c844] font-black text-[#073f33]">A</span><span className="text-xl font-black">AddisGo</span></a>
+          <a className="flex items-center gap-2.5" href="/"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[#f7c844] font-black text-[#073f33]">S</span><span className="text-xl font-black">SholGo</span></a>
           <nav className="flex items-center gap-2 text-sm font-bold sm:gap-5"><a className="hidden text-emerald-100 hover:text-white sm:inline" href="/">Home</a><a className="rounded-full border border-white/20 px-3 py-2 hover:bg-white/10" href="/bookings">My trips</a><span className="rounded-full bg-white/15 px-3 py-2">Profile</span></nav>
         </div>
       </header>
@@ -268,6 +268,6 @@ function SignOutDialog({ onClose, onConfirm }: { onClose: () => void; onConfirm:
 }
 
 function SignedOutProfile() {
-  return <main className="grid min-h-screen place-items-center bg-[#f3f7f3] p-5 text-[#102a24]"><section className="w-full max-w-lg rounded-[30px] bg-white p-8 text-center shadow-xl"><span className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-emerald-50 text-3xl">👤</span><h1 className="mt-5 text-3xl font-black">Sign in to view your profile</h1><p className="mt-3 text-sm leading-6 text-slate-500">Use phone sign-in on the homepage, then return here to manage your account.</p><a className="mt-6 inline-block rounded-xl bg-[#0b674f] px-6 py-3 font-black text-white" href="/">Go to sign in</a></section></main>;
+  return <main className="rider-page grid min-h-screen place-items-center bg-[#f3f7f3] p-5 text-[#102a24]" id="main-content" tabIndex={-1}><section className="w-full max-w-lg rounded-[30px] bg-white p-8 text-center shadow-xl"><span className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-emerald-50 text-3xl">👤</span><h1 className="mt-5 text-3xl font-black">Sign in to view your profile</h1><p className="mt-3 text-sm leading-6 text-slate-500">Use phone sign-in on the homepage, then return here to manage your account.</p><a className="mt-6 inline-block rounded-xl bg-[#0b674f] px-6 py-3 font-black text-white" href="/">Go to sign in</a></section></main>;
 }
 function initials(name: string) { return name.split(" ").filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "AR"; }

@@ -15,6 +15,7 @@ export type Trip = {
   destination: string;
   fare: number;
   seats: number;
+  capacity?: number;
   tag: string;
   coach: string;
 };

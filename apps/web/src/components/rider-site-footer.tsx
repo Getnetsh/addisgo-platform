@@ -7,7 +7,15 @@ export function RiderSiteFooter() {
   if (pathname === "/" || pathname.startsWith("/operator")) return null;
 
   return (
-    <footer className="rider-footer rider-site-footer" id="support">
+    <>
+      <nav className="rider-mobile-nav" aria-label="Mobile navigation">
+        <a href="/"><span aria-hidden="true">⌂</span>Home</a>
+        <a href="/bookings"><span aria-hidden="true">▣</span>Trips</a>
+        <a href="/ticket"><span aria-hidden="true">⌖</span>Ticket</a>
+        <a href="/support"><span aria-hidden="true">◉</span>Support</a>
+        <a href="/profile"><span aria-hidden="true">○</span>Profile</a>
+      </nav>
+      <footer className="rider-footer rider-site-footer" id="support">
       <div className="content-width footer-support-strip">
         <div><span aria-hidden="true">?</span><p><strong>Need help with your journey?</strong><small>Booking, boarding, and accessibility support are ready when you need it.</small></p></div>
         <a href="/support">Open help centre <b>→</b></a>
@@ -23,7 +31,8 @@ export function RiderSiteFooter() {
         <FooterColumn title="Account" links={[["Profile and settings", "/profile"], ["Operator portal", "/operator"]]} />
       </div>
       <div className="content-width footer-bottom"><span>© 2026 SholGo · Addis Ababa, Ethiopia</span><span>English · አማርኛ</span></div>
-    </footer>
+      </footer>
+    </>
   );
 }
 

@@ -81,10 +81,10 @@ export default function StatusPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#f3f7f3] text-[#102a24]">
+    <main className="rider-page min-h-screen bg-[#f3f7f3] text-[#102a24]" id="main-content" tabIndex={-1}>
       <header className="sticky top-0 z-30 border-b border-white/10 bg-[#073f33]/95 text-white shadow-lg backdrop-blur">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <a className="flex items-center gap-2.5" href="/"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[#f7c844] font-black text-[#073f33]">A</span><span className="text-xl font-black">AddisGo</span></a>
+          <a className="flex items-center gap-2.5" href="/"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[#f7c844] font-black text-[#073f33]">S</span><span className="text-xl font-black">SholGo</span></a>
           <nav className="flex items-center gap-2 text-sm font-bold sm:gap-5"><a className="hidden text-emerald-100 hover:text-white sm:inline" href="/">Home</a><a className="rounded-full border border-white/20 px-3 py-2 hover:bg-white/10" href="/support">Help</a><span className="rounded-full bg-white/15 px-3 py-2">Service status</span></nav>
         </div>
       </header>
@@ -134,7 +134,7 @@ export default function StatusPage() {
 function SummaryCard({ count, label, tone }: { count: number; label: string; tone: Severity }) {
   const styles = tone === "good" ? "bg-emerald-50 text-emerald-800" : tone === "minor" ? "bg-amber-50 text-amber-800" : "bg-rose-50 text-rose-700";
   const symbol = tone === "good" ? "✓" : tone === "minor" ? "!" : "×";
-  return <article className="flex items-center gap-4 rounded-[22px] border border-emerald-950/10 bg-white p-5 shadow-sm"><span className={`grid h-12 w-12 place-items-center rounded-2xl text-xl font-black ${styles}`}>{symbol}</span><div><strong className="text-2xl font-black">{count}</strong><p className="text-sm text-slate-500">{label}</p></div></article>;
+  return <article className="flex min-h-[76px] items-center gap-3 rounded-2xl border border-emerald-950/10 bg-white p-3.5 shadow-sm"><span className={`grid h-10 w-10 place-items-center rounded-xl text-lg font-black ${styles}`}>{symbol}</span><div><strong className="text-xl font-black">{count}</strong><p className="mt-0.5 text-xs font-bold text-slate-500">{label}</p></div></article>;
 }
 
 function StatusIcon({ severity }: { severity: Severity }) {

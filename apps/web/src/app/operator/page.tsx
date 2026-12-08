@@ -482,6 +482,9 @@ export default function OperatorDashboard() {
       const body = await response.json();
       if (!response.ok) throw new Error(body.detail ?? "Could not publish this journey update.");
       setTrips((current) => current.map((trip) => trip.id === manifestTrip.id ? { ...trip, ...body } : trip));
+      if (trackingForm.journey_status !== "on_route" && locationWatchId.current !== null) {
+        stopLiveLocationSharing("");
+      }
       setNotice("Live journey update published. Ticket holders can now see it in My Trips.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not publish this journey update.");
@@ -691,7 +694,7 @@ export default function OperatorDashboard() {
   }
 
   return (
-    <main className={styles.shell}>
+    <main className={styles.shell} id="main-content" tabIndex={-1}>
       <aside className={styles.sidebar}>
         <a className={styles.brand} href="/" aria-label="SholGo home">
           <span className={styles.brandMark} aria-hidden="true">

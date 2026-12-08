@@ -33,8 +33,7 @@ export default function TicketPage() {
     const { data: sessionData } = await createClient().auth.getSession();
     if (!sessionData.session) { setTicket(null); setSearched(true); return; }
     try {
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
-      const response = await fetch(`${apiUrl}/api/v1/bookings/me`, { headers: { Authorization: `Bearer ${sessionData.session.access_token}` } });
+      const response = await fetch("/api/v1/bookings/me", { headers: { Authorization: `Bearer ${sessionData.session.access_token}` }, cache: "no-store" });
       const data = await response.json().catch(() => []);
       if (!response.ok) throw new Error();
       const match = (Array.isArray(data) ? data : []).find((item) => String(item.booking_reference ?? "").toUpperCase() === reference.trim().toUpperCase()) as Record<string, unknown> | undefined;
@@ -140,12 +139,12 @@ export default function TicketPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#f2f6f2] text-[#102a24] print:bg-white">
+    <main className="rider-page min-h-screen bg-[#f2f6f2] text-[#102a24] print:bg-white" id="main-content" tabIndex={-1}>
       <header className="sticky top-0 z-30 border-b border-white/10 bg-[#073f33]/95 text-white shadow-lg backdrop-blur print:hidden">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
           <a className="flex items-center gap-2.5" href="/">
             <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#f7c844] font-black text-[#073f33]">A</span>
-            <span className="text-xl font-black">AddisGo</span>
+            <span className="text-xl font-black">SholGo</span>
           </a>
           <nav className="flex items-center gap-2 text-sm font-bold sm:gap-5">
             <a className="hidden text-emerald-100 hover:text-white sm:inline" href="/">Home</a>
