@@ -22,3 +22,8 @@ service-account*.json
 /apps/api/site-packages/
 
 /apps/api/site-packages/
+
+# Python bytecode and macOS metadata
+__pycache__/
+*.pyc
+.DS_Store

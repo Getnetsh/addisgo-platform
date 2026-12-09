@@ -101,6 +101,10 @@ function loadDemoTrips(): Booking[] {
       seat: value.seat,
       fare: value.fare,
       status: value.status,
+      // Demo trips are previews: never paid, so never treated as a verified ticket.
+      rawStatus: value.status.toLowerCase(),
+      paymentStatus: "unverified",
+      paymentVerified: false,
       travelDate: value.travelDate,
       passengers: value.passengers,
       operator: value.operator,
