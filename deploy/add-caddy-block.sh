@@ -4,9 +4,15 @@
 set -euo pipefail
 F=/opt/dagu/infrastructure/docker/Caddyfile
 
-if grep -q '^sholgo.sholit.com' "$F"; then
-  echo "sholgo.sholit.com already present in $F."
+# Ask the Caddy container first: the non-root deploy user cannot read $F directly.
+if docker exec dagu-caddy-1 grep -q '^sholgo.sholit.com' /etc/caddy/Caddyfile 2>/dev/null; then
+  echo "sholgo.sholit.com already present in Caddy config."
   exit 0
+fi
+
+if [ ! -w "$F" ]; then
+  echo "sholgo.sholit.com is not in Caddy yet, and only root can add it. Ask the server owner to run: bash /opt/sholgo/add-caddy-block.sh"
+  exit 1
 fi
 
 TS=$(date -u +%Y%m%dT%H%M%SZ)

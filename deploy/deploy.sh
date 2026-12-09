@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Sync SholGo to Hostinger VPS, build Docker images, configure Caddy, and start containers.
 # Usage: deploy/deploy.sh [user@host]
+#   Owner:        deploy/deploy.sh                       (root@2.25.240.19)
+#   Contributor:  deploy/deploy.sh deploy@2.25.240.19    (key-only user in the docker group)
 set -euo pipefail
 HOST="${1:-root@2.25.240.19}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -15,7 +17,7 @@ rsync -az --delete \
 
 echo "2/4  copying compose and server scripts"
 scp -q "$ROOT/deploy/docker-compose.yml" "$ROOT/deploy/run.sh" "$ROOT/deploy/add-caddy-block.sh" "$ROOT/deploy/set-supabase-key.sh" "$HOST:$REMOTE/"
-ssh "$HOST" "chmod +x $REMOTE/run.sh $REMOTE/add-caddy-block.sh $REMOTE/set-supabase-key.sh; [ -f $REMOTE/.env ] || install -m 600 /dev/null $REMOTE/.env"
+ssh "$HOST" "chmod +x $REMOTE/run.sh $REMOTE/add-caddy-block.sh $REMOTE/set-supabase-key.sh; [ -f $REMOTE/.env ] || install -m 600 /dev/null $REMOTE/.env; if [ \"\$(id -u)\" = 0 ] && id deploy >/dev/null 2>&1; then chown deploy:deploy $REMOTE; chown -R deploy:deploy $REMOTE/src $REMOTE/*.sh $REMOTE/docker-compose.yml; chown root:deploy $REMOTE/.env; chmod 640 $REMOTE/.env; fi"
 
 echo "3/4  building API and Web Docker images on $HOST"
 ssh "$HOST" "set -o pipefail; cd $REMOTE/src && docker build -f deploy/Dockerfile.api -t sholgo-api:latest . 2>&1 | tail -5"
